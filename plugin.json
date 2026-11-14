@@ -1,0 +1,49 @@
+{
+  "name": "siyuan-plugin-math-keyboard",
+  "author": "Clymer-git",
+  "url": "https://github.com/Clymer-git/siyuan-plugin-math-keyboard",
+  "version": "1.0.0",
+  "minAppVersion": "3.1.0",
+  "backends": [
+    "windows",
+    "linux",
+    "darwin",
+    "ios",
+    "android",
+    "harmony",
+    "docker"
+  ],
+  "frontends": [
+    "desktop",
+    "mobile",
+    "browser-desktop",
+    "browser-mobile",
+    "desktop-window"
+  ],
+  "displayName": {
+    "default": "Formula Key · Liyue",
+    "zh_CN": "公式键·鲤跃"
+  },
+  "description": {
+    "default": "Visual math input with a customized MathLive virtual keyboard",
+    "zh_CN": "点击公式块时弹出定制的 MathLive 虚拟键盘，可视化输入数学公式"
+  },
+  "readme": {
+    "default": "README.md",
+    "zh_CN": "README_zh_CN.md"
+  },
+  "funding": {
+    "openCollective": "",
+    "patreon": "",
+    "github": "",
+    "custom": []
+  },
+  "keywords": [
+    "math",
+    "mathlive",
+    "keyboard",
+    "数学",
+    "公式",
+    "虚拟键盘"
+  ]
+}

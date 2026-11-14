@@ -1,0 +1,356 @@
+/* 数学虚拟键盘插件样式，适配思源深浅色主题
+ *
+ * 面板内自上而下布局：
+ *   工具条 → 原生 LaTeX textarea（可滚动）→ 可视化 math-field → 虚拟键盘
+ *
+ * 注意：MathLive 键盘在自定义容器内是 position:relative; height:100%，
+ * 因此容器必须给出明确高度，否则按键会被裁剪。
+ */
+
+/* 让原生 textarea 区域保持可见、可弹性收缩 */
+.protyle-util .protyle-util__scroll {
+    flex: 1 1 auto;
+    min-height: 96px;
+    overflow: auto;
+}
+
+/* 可视化输入框所在行 */
+.math-keyboard-panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 8px 12px 0;
+    box-sizing: border-box;
+    flex-shrink: 0;
+}
+
+/* math-field 输入框 */
+.math-keyboard-field {
+    width: 100%;
+    font-size: 1.4em;
+    padding: 8px 12px;
+    border-radius: 6px;
+    color: var(--b3-theme-on-background);
+    background-color: var(--b3-theme-background);
+    border: 1px solid var(--b3-border-color, #d9d9d9);
+    box-sizing: border-box;
+
+    /* 关键：MathLive 在 connectedCallback 检查 computedStyle.userSelect，
+       若为 none 会关闭自身指针交互（无法点击定位光标/选区）。
+       思源面板可能级联 user-select:none，这里显式恢复 text（texit 同款做法）。 */
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    cursor: text;
+
+    /* 选中区/占位符的浅蓝色高亮提示 */
+    --selection-background-color: hsl(212, 100%, 82%);
+    --selection-color: hsl(212, 70%, 20%);
+    --contains-highlight-background-color: hsl(212, 100%, 90%);
+}
+
+html[data-theme-mode="dark"] .math-keyboard-field {
+    --selection-background-color: hsl(212, 60%, 38%);
+    --selection-color: hsl(212, 90%, 92%);
+    --contains-highlight-background-color: hsl(212, 50%, 30%);
+}
+
+.math-keyboard-field:focus-within,
+.math-keyboard-field:focus {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: -1px;
+}
+
+/*
+ * 键盘容器高度自适应（参考 siyuan-plugin-math-enhance 的处理）：
+ * --_keyboard-height 是 MathLive 实测的键盘内容高度，随布局切换更新，
+ * 直接用它驱动键盘高度，行数少的布局不再留大片空白。
+ */
+.math-keyboard-container {
+    width: 100%;
+    margin-top: 8px;
+    flex-shrink: 0;
+    overflow: hidden;
+
+    /* 按键尺寸：略小于默认值 */
+    --keycap-height: 54px;
+    --keycap-small-font-size: 13px;
+}
+
+.math-keyboard-container .ML__keyboard.is-visible {
+    height: calc(var(--_keyboard-height) + 10px);
+}
+
+/*
+ * 键盘"backdrop"默认吸附容器底部，行数不同的布局会导致键盘上下跳动。
+ * 改为统一吸附容器顶部，tab 条位置固定，切换布局不再上窜下跳。
+ * 同时让灰色背景完整覆盖整个键盘区域（tab 条 + 所有按键行）。
+ */
+.math-keyboard-container .MLK__backdrop {
+    bottom: auto;
+    top: 0;
+    height: calc(var(--_keyboard-height) + 10px);
+    background: var(--b3-theme-background-light);
+}
+
+/*
+ * PC 端：注入可视化输入框 + 虚拟键盘后面板高度暴涨（约 +400px），
+ * 若被编辑块位于视口底部附近，面板会溢出屏幕。
+ * 限制面板（fn__flex-column）最大高度，内部 .protyle-util__scroll 是 flex:1 弹性收缩
+ * （min-height:96px 已在顶部定义），配合 mathlive.ts 的居中逻辑保证面板不超出视口。
+ * 顶部预留 56px（顶栏 + 边距），底部贴边也不会溢出。
+ * 移动端面板是全屏（protyle-util--mobile），不适用。
+ */
+.protyle-util.math-keyboard-panel-active:not(.protyle-util--mobile) > .fn__flex-column {
+    max-height: calc(100vh - 56px);
+    overflow: hidden;
+}
+
+.math-keyboard-container .ML__keyboard.is-visible > .MLK__backdrop {
+    transform: none;
+}
+
+/*
+ * tab 标签字体统一：
+ * 官方布局的 tab 自带 MLK__tex-math 类（KaTeX 斜体），与中文标签字体不一致，
+ * 强制统一为系统默认字体、非斜体（即"结构"标签的样式）。
+ */
+.math-keyboard-container .MLK__toolbar .left > div {
+    font-family: inherit !important;
+    font-style: normal !important;
+}
+
+/* MathLive 键盘主题变量映射到思源主题 */
+.ML__keyboard {
+    --keyboard-background: var(--b3-theme-background-light);
+    --keyboard-border: var(--b3-border-color, transparent);
+    --keycap-background: var(--b3-theme-background);
+    --keycap-background-hover: var(--b3-list-hover, #e0e0e0);
+    --keycap-text: var(--b3-theme-on-background);
+    --keycap-secondary-text: var(--b3-theme-on-surface-light, #888);
+    --keyboard-toolbar-background: var(--b3-theme-background-light);
+    --keyboard-toolbar-text: var(--b3-theme-on-background);
+    --keyboard-toolbar-text-active: var(--b3-theme-primary);
+}
+
+/* 建议弹层置顶，避免被面板裁剪 */
+#mathlive-suggestion-popover {
+    z-index: 200 !important;
+}
+
+/* 移动端：按键稍矮，输入框字号略小 */
+.protyle-util--mobile {
+    .math-keyboard-container {
+        --keycap-height: 50px;
+        padding-bottom: env(safe-area-inset-bottom, 0);
+    }
+
+    .math-keyboard-field {
+        font-size: 1.2em;
+    }
+}
+
+/*
+ * 虚拟键盘挂载位置：底部（设置项「虚拟键盘挂载位置」= 底部，移动端默认）。
+ * 键盘脱离面板，固定到屏幕底部（body 级），像系统键盘一样常驻底部。
+ */
+.math-keyboard-container--bottom {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    z-index: 210;
+    box-sizing: border-box;
+    background: var(--b3-theme-background-light);
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.15);
+
+    /* 底部留白：既避开全面屏的 Home 指示条，也避开【屏幕圆角】——
+       圆角会把最底下一排按键的左右两端裁掉，看起来像"按键显示不全"。
+
+       用 max() 而不是直接 env()：Android WebView 多数不上报
+       env(safe-area-inset-bottom)（返回 0），只写 env() 等于没留白；
+       max() 保证无论如何都至少有 44px 的抬升，iPhone 上则取指示条的 34px。
+
+      44px = 14px（首版）→ 28px（第二版）→ 44px。调大这个数字即可，
+       面板的 bottom 由 --mk-keyboard-height 跟随，不需要同步改别处。
+
+       这条必须写在 --bottom 自己身上 —— 键盘已脱离 .protyle-util--mobile，
+       上面那条 .protyle-util--mobile .math-keyboard-container 的规则匹配不到。 */
+
+    /* 回退：max()/env() 若不被支持，整条声明会失效导致完全没留白，先给个纯数值兜底 */
+    padding-bottom: 44px;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 44px);
+}
+
+.math-keyboard-container--bottom .ML__keyboard.is-visible {
+    height: calc(var(--_keyboard-height) + 10px);
+}
+
+.math-keyboard-container--bottom .MLK__backdrop {
+    bottom: auto;
+    top: 0;
+    height: calc(var(--_keyboard-height) + 10px);
+    background: var(--b3-theme-background-light);
+}
+
+.math-keyboard-container--bottom .ML__keyboard.is-visible > .MLK__backdrop {
+    transform: none;
+}
+
+/*
+ * PC 端 · 把公式面板「钉」在文档中心。
+ *
+ * 类与坐标由 JS 写入（repositionPanel）：--mk-panel-left / --mk-panel-top。
+ *
+ * 为什么要 !important：
+ * 思源 autoHeight() 挂在 textarea 的 input 上（protyle/toolbar/index.ts:1745 →
+ * 1621-1643），每次输入都会 setPosition(subElement, nodeRect.left + …, nodeRect.bottom)
+ * 把面板重新锚到公式块下方，并按新的 clientHeight 重算水平居中。普通公式块里
+ * nodeRect 基本不动，看不出问题；但表格单元格会随输入变宽变高，面板就"跟着内容跑"。
+ *
+ * 这里把 left/top 从内联样式里夺回来，面板就固定死在打开时算出的文档中心坐标上：
+ * 内容再多也只向下长（max-height 兜住，超出后由面板内部滚动条接管），
+ * 不会再整体位移。拖拽/缩放时 JS 会先摘掉这个类，把位置交还给思源 moveResize。
+ */
+.protyle-util.math-keyboard-panel-pinned {
+    left: var(--mk-panel-left, 0px) !important;
+    top: var(--mk-panel-top, 0px) !important;
+    right: auto !important;
+    bottom: auto !important;
+    margin: 0 !important;
+    /* 用 min() 与思源原本的 80vh 取小：既不超过屏幕剩余空间，也不会把面板拉到过高。
+       min() 若不被支持，整条声明失效，回落到思源的 max-height: 80vh，不会出事。 */
+    max-height: min(80vh, calc(100vh - var(--mk-panel-top, 0px) - 12px));
+}
+
+/*
+ * 移动端 · 键盘贴底时的面板改造。
+ *
+ * 类由 JS 在「isMobile 且 挂载位置=底部」时加到 .protyle-util 上。
+ * 面板从「贴顶的全宽浮层」变成「贴在键盘正上方的 bottom sheet」：
+ *
+ *     ┌──────────────┐  ← 上半屏：文档照常可见可点
+ *     │              │
+ *     ├──────────────┤  ← 面板顶：工具条 + LaTeX 源码 + 可视化输入框
+ *     │  输入区      │
+ *     ├──────────────┤  ← bottom: --mk-keyboard-height（键盘实测高度）
+ *     │  虚拟键盘    │
+ *     └──────────────┘  ← 屏幕底部（含 safe-area）
+ *
+ * 整体观感与系统输入法一致：上面输入区、下面键盘，而不是浮在屏幕中间。
+ *
+ * 三点约束：
+ * 1. 面板位置由思源 setPosition() 用内联 top/left 反复改写（toolbar/index.ts:1239
+ *    在移动端直接 setPosition(subElement, 0, 0)），必须 !important 才能压住。
+ * 2. 高度保持 auto —— 思源 autoHeight() 与 textarea 行数联动依赖它，只加 max-height 兜底。
+ * 3. bottom 取 JS 写入的键盘实测高度；键盘收起（高度归零）时面板自然落回屏幕底部。
+ */
+.protyle-util--mobile.math-keyboard-panel-bottom {
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: auto !important;
+    bottom: var(--mk-keyboard-height, 0px) !important;
+    max-height: calc(100vh - var(--mk-keyboard-height, 0px) - 56px);
+    border-radius: var(--b3-border-radius-b) var(--b3-border-radius-b) 0 0;
+    transition: bottom 0.18s ease;
+    overflow: hidden;
+}
+
+/* 贴底后面板高度变紧张：LaTeX 源码区收到 64px，把空间让给可视化输入框 */
+.protyle-util--mobile.math-keyboard-panel-bottom .protyle-util__scroll {
+    min-height: 64px;
+    max-height: 30vh;
+}
+
+/*
+ * 可视化输入框与键盘之间的呼吸感。
+ * .math-keyboard-panel 原本是 padding: 8px 12px 0（底部为 0），而贴底模式下
+ * 面板底边正好压在键盘顶边上 —— 输入框下边框就会紧贴键盘，显得很挤。
+ * 这里只给贴底模式补一段底部内边距，把输入框抬起来。
+ */
+.protyle-util--mobile.math-keyboard-panel-bottom .math-keyboard-panel {
+    padding-bottom: 14px;
+}
+
+/*
+ * 屏蔽键盘分组标签（数字 / 符号 / 字母 / 希腊 / 结构）的悬浮提示气泡。
+ *
+ * MathLive 给每个 tab 加了 .MLK__tooltip + data-tooltip 属性
+ * （src/virtual-keyboard/utils.ts:336-345），气泡由
+ * `.ML__keyboard [data-tooltip]::after { content: attr(data-tooltip); background:#616161 }`
+ * 绘制（css/virtual-keyboard.less:656-697）。桌面端是纯 hover 所以无感，
+ * 但移动端点一下 tab 就进入 hover 态且不会退出，黑底气泡会一直糊在键盘上。
+ *
+ * 只关 toolbar 里的 tab，按键本身的 tooltip 不受影响。
+ */
+.math-keyboard-container .MLK__toolbar .left > [data-tooltip]::after {
+    display: none !important;
+}
+
+/*
+ * 触摸端：干掉"按一下就变色、松手不恢复"的 hover 残留。
+ *
+ * 移动端 WebView 的 :hover 是【粘性】的 —— 手指点过某个按键后，该元素会一直
+ * 保持 :hover 直到点击别处。MathLive 的按键正好用 :hover 做底色变化
+ * （css/virtual-keyboard.less:575-579）：
+ *
+ *   .MLK__keycap:hover { background: var(--_keycap-background-hover);
+ *                        color: var(--_keycap-text-hover); }
+ *
+ * 而 --_keycap-* 是 --keycap-* 的转发（virtual-keyboard.less:80-120，全部
+ * 声明在 .ML__keyboard 上），默认 hover 色 #f5f5f7、secondary（shift / 退格
+ * 这类）#7d8795，与常态色有明显色差 —— 于是"按过的键一直亮着"。
+ *
+ * 解法不是 !important 覆盖具体规则，而是把 hover 的取值指回常态色：
+ *   1. 直接改写 --_ 系列（不是 --keycap-* 那一层）。--keycap-background 这类
+ *      外层变量 MathLive 根本没定义，转发时会落到硬编码 fallback 上，
+ *      写 var(--keycap-background) 反而会被判为「无效值」而丢掉底色；
+ *      --_keycap-background 一定存在（带 #f0f0f0 fallback）。
+ *   2. specificity 上 .math-keyboard-container .ML__keyboard (0,2,0) 高于
+ *      .ML__keyboard (0,1,0)，且变量是"就地替换"，--_ 系列一定读到新值。
+ *   3. hover 态视觉上等于常态，但 .is-pressed 走的是另一组变量
+ *      （--_keycap-background-pressed），按压反馈完整保留。
+ *
+ * 桌面端（有鼠标）：hover: hover / pointer: fine，这几个条件都不成立，
+ * 这条不生效，悬停高亮照旧。
+ */
+@media (hover: none), (any-hover: none), (pointer: coarse) {
+    .math-keyboard-container .ML__keyboard {
+        --_keycap-background-hover: var(--_keycap-background);
+        --_keycap-secondary-background-hover: var(
+            --_keycap-secondary-background
+        );
+        --_keycap-primary-background-hover: var(--_keycap-primary-background);
+        /* 工具条 tab 的 hover 底色同理，选中态走 .selected，不受影响 */
+        --_toolbar-background-hover: transparent;
+    }
+}
+
+/* 设置面板（顶栏 Σ 按钮打开） */
+.math-keyboard-settings {
+    padding: 16px 24px;
+}
+
+.math-keyboard-settings .b3-label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--b3-border-color, #e5e5e5);
+}
+
+.math-keyboard-settings .b3-label .b3-switch {
+    align-self: flex-start;
+    margin-top: 4px;
+}
+
+.math-keyboard-settings .b3-label .b3-select {
+    max-width: 240px;
+}
+
+.math-keyboard-settings__note {
+    margin-top: 16px;
+    line-height: 1.6;
+}
+

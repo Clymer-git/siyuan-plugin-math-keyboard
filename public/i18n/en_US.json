@@ -1,0 +1,20 @@
+{
+    "pluginName": "Formula Key · Liyue",
+    "mathFieldPlaceholder": "Tap the keyboard below to input math",
+    "tabNumeric": "Numeric",
+    "tabSymbols": "Symbols",
+    "tabAlphabetic": "Letters",
+    "tabGreek": "Greek",
+    "tabStructures": "Structures",
+    "settingsTitle": "Formula Key · Liyue Settings",
+    "manualCloseKeyboard": "Manually close the virtual keyboard",
+    "manualCloseKeyboardTip": "On: close the keyboard by tapping its toggle button. Off: the keyboard hides automatically when you tap outside the formula editor.",
+    "keyboardPlacement": "Virtual keyboard placement",
+    "keyboardPlacementTip": "Where the virtual keyboard is attached. Mobile defaults to Bottom: the keyboard sits at the very bottom of the screen with the input row right above it, like the system IME. Desktop defaults to Below editor.",
+    "placementBelowEditor": "Below editor",
+    "placementBottom": "Bottom",
+    "diagnosticsEnabled": "Diagnostics",
+    "diagnosticsEnabledTip": "Off by default. Enable only when troubleshooting; the setting is saved. Turning it off stops collection and clears the current log.",
+    "settingsSaveError": "Could not save settings. Please try again.",
+    "settingsNote": "Formula panel changes are applied the next time the editor opens."
+}

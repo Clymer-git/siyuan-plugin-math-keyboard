@@ -1,0 +1,258 @@
+/**
+ * 插件设置：类型、默认值、持久化与设置面板。
+ *
+ * 本模块只拥有设置状态和原生 DOM 控件；诊断采集的启停由 index.ts 编排，
+ * 诊断操作区通过显式挂载完成，避免设置页与诊断模块互相扫描或循环依赖。
+ */
+import { Dialog, Plugin } from "siyuan";
+import { mountDiagnosticsPanel, unmountDiagnosticsPanel } from "./diag";
+import { isMobile } from "./utils";
+
+export type KeyboardPlacement = "below-editor" | "bottom";
+export type SettingChangeKey = keyof PluginSettings;
+export type SettingsChanged = (
+    key: SettingChangeKey,
+    settings: PluginSettings
+) => void;
+
+export interface PluginSettings {
+    /** true=仅由键盘切换按钮关闭；false=点击编辑区外自动关闭。 */
+    manualCloseKeyboard: boolean;
+    /** 虚拟键盘挂载位置：编辑器下方 / 屏幕底部。 */
+    keyboardPlacement: KeyboardPlacement;
+    /** 是否由用户明确选择过挂载位置；否则继续跟随平台默认值。 */
+    keyboardPlacementUserSet: boolean;
+    /** 通用诊断记录：默认关闭，状态随 settings.json 持久化。 */
+    diagnosticsEnabled: boolean;
+}
+
+/** 平台默认设置：移动端键盘贴屏幕底部，桌面端留在编辑器下方。 */
+export function defaultSettings(mobile: boolean = isMobile): PluginSettings {
+    return {
+        manualCloseKeyboard: false,
+        keyboardPlacement: mobile ? "bottom" : "below-editor",
+        keyboardPlacementUserSet: false,
+        diagnosticsEnabled: false,
+    };
+}
+
+export const DEFAULT_SETTINGS: PluginSettings = defaultSettings();
+
+/** 归一化设置：旧版缺少新字段时自然回退默认值。 */
+export function normalizeSettings(
+    input: any,
+    mobile: boolean = isMobile
+): PluginSettings {
+    const raw = input ?? {};
+    const def = defaultSettings(mobile);
+    const userSet = raw.keyboardPlacementUserSet === true;
+    return {
+        manualCloseKeyboard: raw.manualCloseKeyboard === true,
+        keyboardPlacement: userSet
+            ? raw.keyboardPlacement === "bottom"
+                ? "bottom"
+                : "below-editor"
+            : def.keyboardPlacement,
+        keyboardPlacementUserSet: userSet,
+        diagnosticsEnabled: raw.diagnosticsEnabled === true,
+    };
+}
+
+let currentSettings: PluginSettings = DEFAULT_SETTINGS;
+/** 最后一笔已成功写入 settings.json 的完整设置，也是最新失败的回滚基准。 */
+let persistedSettings: PluginSettings = DEFAULT_SETTINGS;
+
+export function setSettings(s: PluginSettings): void {
+    currentSettings = s;
+}
+
+export function getSettings(): PluginSettings {
+    return currentSettings;
+}
+
+const SETTINGS_FILE = "settings.json";
+
+export async function loadSettings(plugin: Plugin): Promise<PluginSettings> {
+    let data: any = null;
+    try {
+        data = await plugin.loadData(SETTINGS_FILE);
+    } catch (e) {
+        data = null;
+    }
+    const s = normalizeSettings(data);
+    setSettings(s);
+    persistedSettings = s;
+    return s;
+}
+
+export interface SettingsSaveResult {
+    ok: boolean;
+    /** false=已有更新操作，本次异步结果不得再改界面或运行时。 */
+    latest: boolean;
+}
+
+let settingsRevision = 0;
+let settingsSaveQueue: Promise<void> = Promise.resolve();
+
+/**
+ * 新值立即进入内存，磁盘写入严格串行。只有最新操作失败才回滚；
+ * 旧操作的迟到结果不能覆盖新选择，也不能重新启停诊断。
+ */
+export function saveSettings(
+    plugin: Plugin,
+    s: PluginSettings
+): Promise<SettingsSaveResult> {
+    const revision = ++settingsRevision;
+    setSettings(s);
+    const write = async (): Promise<SettingsSaveResult> => {
+        try {
+            await plugin.saveData(SETTINGS_FILE, s);
+            persistedSettings = s;
+            return { ok: true, latest: revision === settingsRevision };
+        } catch (e) {
+            const latest = revision === settingsRevision;
+            if (latest) {
+                setSettings(persistedSettings);
+            }
+            return { ok: false, latest };
+        }
+    };
+    const result = settingsSaveQueue.then(write, write);
+    settingsSaveQueue = result.then(() => undefined, () => undefined);
+    return result;
+}
+
+/** 打开设置对话框；只有真正影响公式面板外观/行为的设置才需要重置会话。 */
+export function openSettingsDialog(
+    plugin: Plugin,
+    onChanged?: SettingsChanged
+): void {
+    const i = (plugin.i18n || {}) as any;
+    const s = getSettings();
+    const t = (key: string, fallback: string) => i[key] || fallback;
+
+    const dialog = new Dialog({
+        title: t("settingsTitle", "Math Keyboard Settings"),
+        content: `
+<div class="math-keyboard-settings">
+    <div class="b3-label">
+        <div class="b3-label__text">${t("manualCloseKeyboard", "是否手动关闭虚拟键盘")}</div>
+        <div class="b3-label__tip">${t("manualCloseKeyboardTip", "")}</div>
+        <input type="checkbox" class="b3-switch fn__flex-center"${s.manualCloseKeyboard ? " checked" : ""} data-key="manualCloseKeyboard" aria-label="${t("manualCloseKeyboard", "是否手动关闭虚拟键盘")}"/>
+    </div>
+    <div class="b3-label">
+        <div class="b3-label__text">${t("keyboardPlacement", "虚拟键盘挂载位置")}</div>
+        <div class="b3-label__tip">${t("keyboardPlacementTip", "")}</div>
+        <select class="b3-select" data-key="keyboardPlacement">
+            <option value="below-editor"${s.keyboardPlacement === "below-editor" ? " selected" : ""}>${t("placementBelowEditor", "编辑器下方")}</option>
+            <option value="bottom"${s.keyboardPlacement === "bottom" ? " selected" : ""}>${t("placementBottom", "底部")}</option>
+        </select>
+    </div>
+    <div class="b3-label">
+        <div class="b3-label__text">${t("diagnosticsEnabled", "诊断记录")}</div>
+        <div class="b3-label__tip">${t("diagnosticsEnabledTip", "默认关闭。需要排障时开启，状态会保存；关闭后停止采集并清空本次记录。")}</div>
+        <input type="checkbox" class="b3-switch fn__flex-center"${s.diagnosticsEnabled ? " checked" : ""} data-key="diagnosticsEnabled" aria-label="${t("diagnosticsEnabled", "诊断记录")}"/>
+    </div>
+    <div data-mk-diagnostics-slot></div>
+    <div class="b3-label__tip math-keyboard-settings__note">${t("settingsNote", "")}</div>
+</div>`,
+        width: "520px",
+    });
+
+    const el = dialog.element;
+    const note = el.querySelector(".math-keyboard-settings__note") as HTMLElement | null;
+    const defaultNote = note ? note.textContent || "" : "";
+    const diagSlot = el.querySelector("[data-mk-diagnostics-slot]") as HTMLElement | null;
+
+    const syncDiagnosticsPanel = () => {
+        if (!diagSlot) {
+            return;
+        }
+        if (getSettings().diagnosticsEnabled) {
+            mountDiagnosticsPanel(diagSlot);
+        } else {
+            unmountDiagnosticsPanel();
+        }
+    };
+
+    const showSaveResult = (ok: boolean) => {
+        if (note) {
+            note.textContent = ok
+                ? defaultNote
+                : t("settingsSaveError", "设置保存失败，请重试");
+        }
+    };
+
+    const manualInput = el.querySelector(
+        '[data-key="manualCloseKeyboard"]'
+    ) as HTMLInputElement | null;
+    const select = el.querySelector(
+        '[data-key="keyboardPlacement"]'
+    ) as HTMLSelectElement | null;
+    const diagnosticsInput = el.querySelector(
+        '[data-key="diagnosticsEnabled"]'
+    ) as HTMLInputElement | null;
+
+    const syncControls = () => {
+        const current = getSettings();
+        if (manualInput) {
+            manualInput.checked = current.manualCloseKeyboard;
+        }
+        if (select) {
+            select.value = current.keyboardPlacement;
+        }
+        if (diagnosticsInput) {
+            diagnosticsInput.checked = current.diagnosticsEnabled;
+        }
+    };
+
+    const saveChange = async (
+        key: SettingChangeKey,
+        next: PluginSettings
+    ): Promise<void> => {
+        const pending = saveSettings(plugin, next);
+        // 运行时立即响应；诊断面板必须在 installDiagnostics() 之后挂载。
+        onChanged?.(key, next);
+        if (key === "diagnosticsEnabled") {
+            syncDiagnosticsPanel();
+        }
+        const result = await pending;
+        if (!result.latest) {
+            return;
+        }
+        showSaveResult(result.ok);
+        if (!result.ok) {
+            // saveSettings 已恢复最新操作之前的完整设置，运行时同步回该值。
+            onChanged?.(key, getSettings());
+        }
+        syncControls();
+        if (key === "diagnosticsEnabled") {
+            syncDiagnosticsPanel();
+        }
+    };
+
+    manualInput?.addEventListener("change", () => {
+        void saveChange("manualCloseKeyboard", {
+            ...getSettings(),
+            manualCloseKeyboard: manualInput.checked,
+        });
+    });
+
+    select?.addEventListener("change", () => {
+        void saveChange("keyboardPlacement", {
+            ...getSettings(),
+            keyboardPlacement: select.value === "bottom" ? "bottom" : "below-editor",
+            keyboardPlacementUserSet: true,
+        });
+    });
+
+    diagnosticsInput?.addEventListener("change", () => {
+        void saveChange("diagnosticsEnabled", {
+            ...getSettings(),
+            diagnosticsEnabled: diagnosticsInput.checked,
+        });
+    });
+
+    syncControls();
+    syncDiagnosticsPanel();
+}

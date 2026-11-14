@@ -1,0 +1,20 @@
+{
+    "pluginName": "公式键·鲤跃",
+    "mathFieldPlaceholder": "点击下方键盘输入公式",
+    "tabNumeric": "数字",
+    "tabSymbols": "符号",
+    "tabAlphabetic": "字母",
+    "tabGreek": "希腊",
+    "tabStructures": "结构",
+    "settingsTitle": "公式键·鲤跃设置",
+    "manualCloseKeyboard": "是否手动关闭虚拟键盘",
+    "manualCloseKeyboardTip": "开启：关闭虚拟键盘需要点击键盘上的切换按钮；关闭：点击公式编辑区以外的区域时，虚拟键盘会自动收起。",
+    "keyboardPlacement": "虚拟键盘挂载位置",
+    "keyboardPlacementTip": "控制虚拟键盘的挂载位置。移动端默认「底部」：键盘贴在屏幕最下方、输入框紧随其上方，如同系统输入法；桌面端默认「编辑器下方」。",
+    "placementBelowEditor": "编辑器下方",
+    "placementBottom": "底部",
+    "diagnosticsEnabled": "诊断记录",
+    "diagnosticsEnabledTip": "默认关闭。需要排障时开启，状态会保存；关闭后停止采集并清空本次记录。",
+    "settingsSaveError": "设置保存失败，请重试。",
+    "settingsNote": "设置即时生效：公式面板相关设置会在下次打开面板时应用。"
+}

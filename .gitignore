@@ -1,0 +1,7 @@
+node_modules/
+dist/
+package.zip
+*.log
+_verify_report.txt
+vite.config.ts.timestamp-*
+.workbuddy/
