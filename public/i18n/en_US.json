@@ -16,5 +16,10 @@
     "diagnosticsEnabled": "Diagnostics",
     "diagnosticsEnabledTip": "Off by default. Enable only when troubleshooting; the setting is saved. Turning it off stops collection and clears the current log.",
     "settingsSaveError": "Could not save settings. Please try again.",
-    "settingsNote": "Formula panel changes are applied the next time the editor opens."
+    "settingsNote": "Formula panel changes are applied the next time the editor opens.",
+    "mathKeyboardMode": "Math keyboard",
+    "systemKeyboardMode": "System keyboard",
+    "pasteFromClipboard": "Paste from clipboard",
+    "mathMenu": "Math menu",
+    "settingsMobileNote": "Switch between the math keyboard and system keyboard at the top of the formula sheet. Confirm or close to save; cancel to discard changes."
 }

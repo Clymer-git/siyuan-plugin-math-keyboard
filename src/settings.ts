@@ -135,7 +135,7 @@ export function openSettingsDialog(
         title: t("settingsTitle", "Math Keyboard Settings"),
         content: `
 <div class="math-keyboard-settings">
-    <div class="b3-label">
+    ${isMobile ? "" : `<div class="b3-label">
         <div class="b3-label__text">${t("manualCloseKeyboard", "是否手动关闭虚拟键盘")}</div>
         <div class="b3-label__tip">${t("manualCloseKeyboardTip", "")}</div>
         <input type="checkbox" class="b3-switch fn__flex-center"${s.manualCloseKeyboard ? " checked" : ""} data-key="manualCloseKeyboard" aria-label="${t("manualCloseKeyboard", "是否手动关闭虚拟键盘")}"/>
@@ -147,14 +147,14 @@ export function openSettingsDialog(
             <option value="below-editor"${s.keyboardPlacement === "below-editor" ? " selected" : ""}>${t("placementBelowEditor", "编辑器下方")}</option>
             <option value="bottom"${s.keyboardPlacement === "bottom" ? " selected" : ""}>${t("placementBottom", "底部")}</option>
         </select>
-    </div>
+    </div>`}
     <div class="b3-label">
         <div class="b3-label__text">${t("diagnosticsEnabled", "诊断记录")}</div>
         <div class="b3-label__tip">${t("diagnosticsEnabledTip", "默认关闭。需要排障时开启，状态会保存；关闭后停止采集并清空本次记录。")}</div>
         <input type="checkbox" class="b3-switch fn__flex-center"${s.diagnosticsEnabled ? " checked" : ""} data-key="diagnosticsEnabled" aria-label="${t("diagnosticsEnabled", "诊断记录")}"/>
     </div>
     <div data-mk-diagnostics-slot></div>
-    <div class="b3-label__tip math-keyboard-settings__note">${t("settingsNote", "")}</div>
+    <div class="b3-label__tip math-keyboard-settings__note">${t(isMobile ? "settingsMobileNote" : "settingsNote", "")}</div>
 </div>`,
         width: "520px",
     });

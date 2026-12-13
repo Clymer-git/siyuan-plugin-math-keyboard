@@ -17,18 +17,18 @@ const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.0.0", plugin.version === "1.0.0"],
-    ["diag 版本为 1.0.0", /DIAG_VERSION = "1\.0\.0"/.test(diag)],
+    ["plugin.json 版本为 1.1.0-beta.9", plugin.version === "1.1.0-beta.9"],
+    ["diag 版本为 1.1.0-beta.9", /DIAG_VERSION = "1\.1\.0-beta\.9"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
-    ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive([")],
+    ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],
     ["诊断面板显式挂载且无 DOM 扫描注入", settings.includes("mountDiagnosticsPanel(diagSlot)") && !diag.includes("scanSettings")],
     ["诊断事件使用统一协议表", diag.includes("const DIAG_RELAY_EVENTS") && diag.includes("Object.entries(DIAG_RELAY_EVENTS)")],
     ["诊断监听器与轮询可注销", diag.includes("const disposers") && diag.includes("window.clearInterval(tickTimer)") && diag.includes("export function uninstallDiagnostics")],
     ["关闭诊断后不产生采集开销", src.includes('if (!getSettings().diagnosticsEnabled) {\n        return;\n    }\n    try {\n        document.dispatchEvent') && diag.includes("if (!installed)")],
     ["切换诊断不重置公式会话", index.includes("previous.manualCloseKeyboard !== settings.manualCloseKeyboard") && index.includes("previous.keyboardPlacement !== settings.keyboardPlacement") && !/diagnosticsEnabled[\s\S]{0,180}disposeMathKeyboard/.test(index)],
-    ["showRender 原型只包一次", count(/\(proto as any\)\.showRender = function/g) === 1],
-    ["setInlineMark 原型只包一次", count(/\(proto as any\)\.setInlineMark = function/g) === 1],
+    ["showRender 原型只包一次", count(/\(proto as any\)\.showRender = patchedShowRender/g) === 1 && src.includes("const patchedShowRender")],
+    ["setInlineMark 原型只包一次", count(/\(proto as any\)\.setInlineMark = patchedSetInlineMark/g) === 1 && src.includes("const patchedSetInlineMark")],
     ["没有跨会话 capture", !src.includes("activeShowCapture")],
     ["没有旧的 resumeInput 三段补丁", !src.includes('resumeInput("hold0")')],
     ["会话代次写入保护在位", src.includes("if (sessionId !== mathSessionSeq)")],

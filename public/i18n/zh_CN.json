@@ -16,5 +16,10 @@
     "diagnosticsEnabled": "诊断记录",
     "diagnosticsEnabledTip": "默认关闭。需要排障时开启，状态会保存；关闭后停止采集并清空本次记录。",
     "settingsSaveError": "设置保存失败，请重试。",
-    "settingsNote": "设置即时生效：公式面板相关设置会在下次打开面板时应用。"
+    "settingsNote": "设置即时生效：公式面板相关设置会在下次打开面板时应用。",
+    "mathKeyboardMode": "公式键盘",
+    "systemKeyboardMode": "系统输入法",
+    "pasteFromClipboard": "从剪贴板粘贴",
+    "mathMenu": "公式菜单",
+    "settingsMobileNote": "在公式编辑抽屉顶部可自由切换公式键盘和系统输入法；确认或关闭抽屉时保存，取消时放弃修改。"
 }

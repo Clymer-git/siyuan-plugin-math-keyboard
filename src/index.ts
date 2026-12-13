@@ -4,7 +4,14 @@ import {
     initMathLive,
     openMathKeyboard,
     disposeMathKeyboard,
+    uninstallMathLive,
 } from "./mathlive";
+import {
+    initMobileMathKeyboard,
+    openMobileMathKeyboard,
+    disposeMobileMathKeyboard,
+} from "./mobile";
+import { isMobile } from "./utils";
 import {
     getSettings,
     loadSettings,
@@ -37,14 +44,26 @@ export default class MathKeyboardPlugin extends Plugin {
         if (settings.diagnosticsEnabled) {
             installDiagnostics(getSettings);
         }
-        initMathLive([
+        const tabLabels = [
             i.tabNumeric,
             i.tabSymbols,
             i.tabAlphabetic,
             i.tabGreek,
             i.tabStructures,
-        ]);
-        this.eventBus.on("open-noneditableblock", openMathKeyboard);
+        ];
+        if (isMobile) {
+            initMobileMathKeyboard({
+                tabs: tabLabels,
+                math: i.mathKeyboardMode || "Math keyboard",
+                system: i.systemKeyboardMode || "System keyboard",
+                clipboard: i.pasteFromClipboard || "Paste from clipboard",
+                menu: i.mathMenu || "Math menu",
+            });
+            this.eventBus.on("open-noneditableblock", openMobileMathKeyboard);
+        } else {
+            initMathLive(tabLabels);
+            this.eventBus.on("open-noneditableblock", openMathKeyboard);
+        }
     }
 
     onLayoutReady() {
@@ -59,9 +78,16 @@ export default class MathKeyboardPlugin extends Plugin {
 
     onunload() {
         this.unloaded = true;
-        this.eventBus.off("open-noneditableblock", openMathKeyboard);
+        this.eventBus.off(
+            "open-noneditableblock",
+            isMobile ? openMobileMathKeyboard : openMathKeyboard
+        );
         // 先结束会话并完成最终回写，再停止诊断采集。
-        disposeMathKeyboard();
+        if (isMobile) {
+            disposeMobileMathKeyboard();
+        } else {
+            uninstallMathLive();
+        }
         uninstallDiagnostics();
     }
 
@@ -85,8 +111,16 @@ export default class MathKeyboardPlugin extends Plugin {
                 previous.manualCloseKeyboard !== settings.manualCloseKeyboard ||
                 previous.keyboardPlacement !== settings.keyboardPlacement
             )) {
-                disposeMathKeyboard();
+                this.disposeKeyboard();
             }
         });
+    }
+
+    private disposeKeyboard() {
+        if (isMobile) {
+            disposeMobileMathKeyboard();
+        } else {
+            disposeMathKeyboard();
+        }
     }
 }

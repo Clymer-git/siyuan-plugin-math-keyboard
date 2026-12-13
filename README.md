@@ -9,7 +9,14 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 - ✨ **Out‑of‑the‑box experience**: Keyboard pops up automatically when you select or create a math block. Zero configuration required.
 - ⌨️ Click‑to‑insert support for fractions, radicals, subscripts/superscripts, sums, integrals and matrices. Placeholders automatically move to the next input spot.
 - 🔄 **Two‑way real‑time sync between visual editor ↔ LaTeX source**. Seamlessly switch between the two editing modes.
+- 📱 Supports SiYuan 3.9 mobile formula sheets, with free switching between the math keyboard and system keyboard. Confirm or close the sheet to save; cancel to discard changes.
 - 🎨 Automatically adapts to SiYuan's light / dark theme.
+
+## Compatibility
+
+- SiYuan 3.9.0 or later
+- Current beta: `1.1.0-beta.9`
+- After installing a local beta package over an existing installation on mobile, restart the SiYuan app to load the new code. Disabling and re-enabling the plugin does not replace an app restart
 
 ## Links
 

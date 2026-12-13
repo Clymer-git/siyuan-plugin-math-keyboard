@@ -1,5 +1,6 @@
 import { MathfieldElement } from "mathlive";
 import { KEYBOARD_LAYOUTS } from "./keyboard-layouts";
+import { patchKeycapIcons } from "./keyboard-ui";
 import { isMobile } from "./utils";
 import { getSettings } from "./settings";
 
@@ -1078,6 +1079,7 @@ function installMobileImeGuard() {
 
 /** 把键盘各层工具条上的 tab 标签替换为本地化文案 */
 function patchTabLabels(container: HTMLElement) {
+    patchKeycapIcons(container);
     const tabs = container.querySelectorAll(".MLK__toolbar .left > div");
     tabs.forEach((tab, i) => {
         const label = tabLabels[i % tabLabels.length];
@@ -1328,6 +1330,28 @@ export function disposeMathKeyboard() {
     }
 }
 
+export function uninstallMathLive() {
+    initialized = false;
+    panelWatcherCleanup?.();
+    disposeMathKeyboard();
+    mathSessionSeq++;
+    latestShow = null;
+    activeCloseHandler = null;
+    for (const [proto, patch] of sharedToolbarPrototypePatches) {
+        if ((proto as any).showRender === patch.showRender.patched) {
+            (proto as any).showRender = patch.showRender.original;
+        }
+        if (patch.setInlineMark &&
+            (proto as any).setInlineMark === patch.setInlineMark.patched) {
+            (proto as any).setInlineMark = patch.setInlineMark.original;
+        }
+    }
+    sharedToolbarPrototypePatches.clear();
+    sharedShowRenderProtos = new WeakSet<object>();
+    sharedSetInlineMarkProtos = new WeakSet<object>();
+    document.body.style.removeProperty("--contains-highlight-background-color");
+}
+
 /* ---------- 可选诊断通道：关闭时不创建或分发事件 ---------- */
 
 function emitDiag(name: string, detail = "") {
@@ -1397,8 +1421,13 @@ type SharedClosePatch = {
 
 let latestShow: LatestShow | null = null;
 let activeCloseHandler: SharedCloseHandler | null = null;
-const sharedShowRenderProtos = new WeakSet<object>();
-const sharedSetInlineMarkProtos = new WeakSet<object>();
+let sharedShowRenderProtos = new WeakSet<object>();
+let sharedSetInlineMarkProtos = new WeakSet<object>();
+type SharedToolbarPrototypePatch = {
+    showRender: { original: (...args: any[]) => any; patched: (...args: any[]) => any };
+    setInlineMark?: { original: (...args: any[]) => any; patched: (...args: any[]) => any };
+};
+const sharedToolbarPrototypePatches = new Map<object, SharedToolbarPrototypePatch>();
 const sharedCloseCallbacks = new WeakSet<object>();
 const sharedClosePatches = new WeakMap<object, SharedClosePatch>();
 /** 公式会话代次：新注入后，旧会话所有延迟回写都必须失效。 */
@@ -1684,6 +1713,9 @@ function sharedReparentIntoSameCell(node: HTMLElement): HTMLElement | null {
  * 等到 injectEditor 内才挂钩。所有函数均为模块级，不持有某一轮会话的闭包。
  */
 function installSharedToolbarHooks() {
+    if (!initialized) {
+        return;
+    }
     try {
         const sy = (window as any).siyuan;
         const m = sy && sy.mobile;
@@ -1698,7 +1730,7 @@ function installSharedToolbarHooks() {
         }
         sharedShowRenderProtos.add(proto);
         const raw = (proto as any).showRender;
-        (proto as any).showRender = function (
+        const patchedShowRender = function (
             this: any,
             p: any,
             el: Element,
@@ -1734,13 +1766,18 @@ function installSharedToolbarHooks() {
             }
             return ret;
         };
+        (proto as any).showRender = patchedShowRender;
+        const prototypePatch: SharedToolbarPrototypePatch = {
+            showRender: { original: raw, patched: patchedShowRender },
+        };
+        sharedToolbarPrototypePatches.set(proto, prototypePatch);
         emitDiag("mk:show-hook", "ok proto=1");
 
         if (typeof (proto as any).setInlineMark === "function" &&
             !sharedSetInlineMarkProtos.has(proto)) {
             sharedSetInlineMarkProtos.add(proto);
             const rawSet = (proto as any).setInlineMark;
-            (proto as any).setInlineMark = function (
+            const patchedSetInlineMark = function (
                 this: any,
                 p: any,
                 type: string,
@@ -1755,6 +1792,11 @@ function installSharedToolbarHooks() {
                     }
                 }
                 return rawSet.apply(this, [p, type, action, ...rest]);
+            };
+            (proto as any).setInlineMark = patchedSetInlineMark;
+            prototypePatch.setInlineMark = {
+                original: rawSet,
+                patched: patchedSetInlineMark,
             };
             emitDiag("mk:mark-hook", "ok proto=1");
         }
@@ -1857,7 +1899,7 @@ function isMathTarget(detail: any): boolean {
  * 导致前一次注入的监听器泄漏（那会让公式键盘关不掉、vk.container 指向已移除节点）。
  */
 function activatePanel(panel: HTMLElement, src = "event", detail?: any): boolean {
-    if (!panel.isConnected) {
+    if (!initialized || !panel.isConnected) {
         return false;
     }
     if (panel.querySelector(".math-keyboard-panel")) {
@@ -1909,6 +1951,7 @@ export function openMathKeyboard({ detail }: any) {
     const timer = setInterval(() => {
         tries++;
         if (
+            !initialized ||
             tries > 40 ||
             !panel.isConnected ||
             panel.querySelector(".math-keyboard-panel")
@@ -1925,6 +1968,7 @@ export function openMathKeyboard({ detail }: any) {
 /* ---------- DOM 监视：不依赖 open-noneditableblock ---------- */
 
 let panelWatcherInstalled = false;
+let panelWatcherCleanup: (() => void) | null = null;
 
 /**
  * 直接盯 `.protyle-util` 面板本身，绕开事件。
@@ -1967,6 +2011,9 @@ function installPanelWatcher() {
     };
 
     const scan = () => {
+        if (!initialized) {
+            return;
+        }
         let list: HTMLElement[];
         try {
             list = Array.prototype.slice.call(
@@ -1999,28 +2046,31 @@ function installPanelWatcher() {
         setTimeout(scan, 90);
         setTimeout(scan, 160);
     };
-    document.addEventListener(
-        "pointerdown",
-        (e) => {
-            const t = e.target as HTMLElement | null;
-            if (!t || !t.closest) {
-                return;
-            }
-            // 点公式本身、或点已打开的面板（切换/关闭等）都值得追一拍
-            if (t.closest('[data-subtype="math"]') || t.closest(".protyle-util")) {
-                kick();
-            }
-        },
-        true
-    );
+    const onPointerDown = (e: PointerEvent) => {
+        const t = e.target as HTMLElement | null;
+        if (!t || !t.closest) {
+            return;
+        }
+        // 点公式本身、或点已打开的面板（切换/关闭等）都值得追一拍
+        if (t.closest('[data-subtype="math"]') || t.closest(".protyle-util")) {
+            kick();
+        }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
     // 兜底：快捷键 / 手机键盘工具条按钮等入口没有上面的 pointerdown，
     // 面板也可能由别的代码路径打开，所以保留一个低频常驻扫描。
-    setInterval(() => {
+    const scanTimer = window.setInterval(() => {
         if (document.hidden) {
             return;
         }
         scan();
     }, 150);
+    panelWatcherCleanup = () => {
+        document.removeEventListener("pointerdown", onPointerDown, true);
+        window.clearInterval(scanTimer);
+        panelWatcherInstalled = false;
+        panelWatcherCleanup = null;
+    };
 }
 
 /**
