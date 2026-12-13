@@ -13,6 +13,10 @@ const diag = fs.readFileSync(path.join(root, "src", "diag.ts"), "utf8");
 const settings = fs.readFileSync(path.join(root, "src", "settings.ts"), "utf8");
 const index = fs.readFileSync(path.join(root, "src", "index.ts"), "utf8");
 const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
+const changelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
+const changelogEn = fs.readFileSync(path.join(root, "CHANGELOG_en.md"), "utf8");
+const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+const readmeZh = fs.readFileSync(path.join(root, "README_zh_CN.md"), "utf8");
 
 const count = (re) => (src.match(re) || []).length;
 
@@ -141,6 +145,10 @@ const checks = [
     ["公式弹窗走原生关闭按钮", src.includes('.block__icons button[data-type="close"]') && src.includes("closeButton.click()") && src.includes('"panel-close "')],
     ["关面板前先冲刷公式内容", src.includes('flushPending("block-menu")') && src.includes('"session-close"') && /flushPending\("block-menu"\);[\s\S]{0,220}?emitDiag\(\s*"mk:gutter-kb",\s*"session-close"/.test(src)],
     ["先执行会话钩子再关闭面板", /hook\.run\(reason\);[\s\S]{0,400}?closeMathPanelForBlockMenu\(reason\);/.test(src)],
+    /* 更新日志规范：中英文各一份、当前版本置顶、README 展示最新变化并链接完整日志。 */
+    ["中英文更新日志均包含当前版本", changelog.includes("## " + plugin.version + " ·") && changelogEn.includes("## " + plugin.version + " ·")],
+    ["README 顶部展示当前版本并链接日志", readmeZh.includes("**" + plugin.version + "** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**" + plugin.version + "** ·") && readme.includes("CHANGELOG_en.md")],
+    ["更新日志按版本倒序", changelog.indexOf("## " + plugin.version + " ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## " + plugin.version + " ·") < changelogEn.indexOf("## 1.0.0 ·")],
 ];
 
 let bad = 0;

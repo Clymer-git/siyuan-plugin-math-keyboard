@@ -115,6 +115,7 @@ function copyGlob(dir, pattern, dst) {
 
     // ---- 3. 静态文件 ----
     copyGlob(ROOT, "README*.md", DIST);
+    copyGlob(ROOT, "CHANGELOG*.md", DIST);
     for (const f of ["plugin.json", "preview.png", "icon.png"]) {
         const s = path.join(ROOT, f);
         if (fs.existsSync(s)) fs.copyFileSync(s, path.join(DIST, f));
