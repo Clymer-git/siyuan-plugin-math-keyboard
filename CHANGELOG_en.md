@@ -2,7 +2,7 @@
 
 Chinese version: [CHANGELOG.md](CHANGELOG.md)
 
-## 1.1.0-beta.9 · 2026-12-14
+## 1.1.0 · 2026-12-14
 
 - New: support for the SiYuan 3.9 mobile formula sheet, letting you edit a formula directly in the sheet after tapping or creating a formula block.
 - New: switch freely between the math keyboard and the system keyboard at the top of the formula sheet.

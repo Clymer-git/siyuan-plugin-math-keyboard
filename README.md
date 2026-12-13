@@ -6,7 +6,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 ## What's new
 
-**1.1.0-beta.9** · 2026-12-14
+**1.1.0** · 2026-12-14
 
 - New: support for the SiYuan 3.9 mobile formula sheet, letting you edit a formula directly in the sheet after tapping or creating a formula block.
 - New: switch freely between the math keyboard and the system keyboard at the top of the formula sheet.
@@ -29,8 +29,8 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 ## Compatibility
 
 - SiYuan 3.9.0 or later
-- Current beta: `1.1.0-beta.9`
-- After installing a local beta package over an existing installation on mobile, restart the SiYuan app to load the new code. Disabling and re-enabling the plugin does not replace an app restart
+- Current version: `1.1.0`
+- After installing a local package over an existing installation on mobile, restart the SiYuan app to load the new code. Disabling and re-enabling the plugin does not replace an app restart
 
 ## Links
 

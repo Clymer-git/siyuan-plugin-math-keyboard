@@ -21,8 +21,8 @@ const readmeZh = fs.readFileSync(path.join(root, "README_zh_CN.md"), "utf8");
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.1.0-beta.9", plugin.version === "1.1.0-beta.9"],
-    ["diag 版本为 1.1.0-beta.9", /DIAG_VERSION = "1\.1\.0-beta\.9"/.test(diag)],
+    ["plugin.json 版本为 1.1.0", plugin.version === "1.1.0"],
+    ["diag 版本为 1.1.0", /DIAG_VERSION = "1\.1\.0"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
     ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],

@@ -10,7 +10,7 @@
  */
 import { isMobile } from "./utils";
 
-const DIAG_VERSION = "1.1.0-beta.9";
+const DIAG_VERSION = "1.1.0";
 const DIAG_MAX = 300;
 const w = window as any;
 
