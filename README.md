@@ -1,18 +1,19 @@
 # Formula Key · Liyue
 
+> **Install / update notice:** After installing an update over an existing installation on PC or mobile, if an older formula component is still active, fully restart the SiYuan client to load the new code. Disabling and re-enabling the plugin does not replace a client restart. The plugin detects this state and shows a restart prompt.
+
 > 🎯 Ditch hand‑written LaTeX. Input math formulas visually with a virtual keyboard.
 
 Tap an existing math block or create a new one to bring up a calculator‑style math keyboard. Insert fractions, radicals, matrices, integrals, sums and other symbols with simple clicks. Changes are written back to your document in real‑time. Works on both desktop and mobile.
 
 ## What's new
 
-**1.2.0-beta.26** · 2026-12-27
+**1.2.0-beta.33** · 2026-12-28
 
-- New: if an older formula component is still active after installing an update, the plugin now tells you to restart SiYuan.
-- Improved: unloading the plugin fully reverts every global patch and keyboard layout, and removes leftover formula containers so reloads no longer stack old and new instances.
-- New: local formula recognition. Choose, drop, or paste an image; copy the LaTeX, write it into the current formula, or insert it as a formula block. Images are used only for the current recognition.
-- Improved: bundled the Texo recognition model and inference runtime so recognition runs entirely on this device, with no Python, external service, or runtime download.
-- Improved: unified the desktop edit toolbar to undo, redo, and paste, reduced redraw flicker, and unified Chinese and English UI wording.
+- Improved: the Formula OCR entry icon now matches the keyboard toggle icon in size and style.
+- Improved: recognition results offer a "Clear current formula" action, with clear feedback when inserting a formula block or clearing the current formula.
+- Fixed: mobile formula sheet observer now waits for DOM readiness before starting and removes its listener on unload.
+- Improved: added desktop and mobile screenshots plus an explicit install / update notice.
 
 📖 [Full changelog (CHANGELOG_en.md)](https://github.com/Clymer-git/siyuan-plugin-math-keyboard/blob/main/CHANGELOG_en.md)
 
@@ -21,20 +22,33 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 - ✨ **Out‑of‑the‑box experience**: Keyboard pops up automatically when you select or create a math block. Zero configuration required.
 - ⌨️ Click‑to‑insert support for fractions, radicals, subscripts/superscripts, sums, integrals and matrices. Placeholders automatically move to the next input spot.
 - 🔄 **Two‑way real‑time sync between visual editor ↔ LaTeX source**. Seamlessly switch between the two editing modes.
-- 📱 Supports SiYuan 3.9 mobile formula sheets, with free switching between the math keyboard and system keyboard. Confirm or close the sheet to save; cancel to discard changes.
+- 📱 Supports SiYuan 3.9 mobile formula sheets with Math keyboard / Formula OCR / System keyboard tabs. Confirm or close the sheet to save; cancel to discard changes.
 - 🎨 Automatically adapts to SiYuan's light / dark theme.
+
+## Screenshots
+
+### Desktop
+
+| Math keyboard | Formula OCR |
+| --- | --- |
+| ![Desktop math keyboard](docs/images/desktop-keyboard.png) | ![Desktop formula OCR](docs/images/desktop-ocr.png) |
+
+### Mobile
+
+| Math keyboard | Formula OCR |
+| --- | --- |
+| ![Mobile math keyboard](docs/images/mobile-keyboard.png) | ![Mobile formula OCR](docs/images/mobile-ocr.png) |
 
 ## Compatibility
 
 - SiYuan 3.9.0 or later
-- Current beta: `1.2.0-beta.26`
-- After installing a local beta package over an existing installation on mobile, restart the SiYuan app to load the new code. Disabling and re-enabling the plugin does not replace an app restart
+- Current beta: `1.2.0-beta.33`
 
 ## Formula OCR
 
-- On PC, open Formula OCR next to the keyboard toggle and choose, drop, or paste an image. On mobile, use the Math keyboard / Formula OCR / System keyboard tabs and upload a formula screenshot from the device. Results can be written into the current formula before returning to the keyboard for adjustments.
+- On PC, open Formula OCR next to the keyboard toggle and choose, drop, or paste an image. On mobile, use the Math keyboard / Formula OCR / System keyboard tabs and upload a formula screenshot from the device. Recognized LaTeX fills the current formula automatically.
 - The plugin bundles the Texo FP32 ONNX model (about 80 MB), tokenizer, and Transformers.js runtime. Recognition runs locally in a Web Worker on PC and mobile with no Python, external service, model directory configuration, or runtime download.
-- Recognition results can be edited, previewed, copied as LaTeX, and inserted as formula blocks.
+- Copy the LaTeX, return to the keyboard for adjustments, or clear the current formula; you can also insert a new formula block.
 - Images are used only for the current recognition and are released when replaced, completed, rejected, or closed. No images, Base64 data, or recognition history is saved.
 
 ## Links

@@ -3,6 +3,7 @@ import { KEYBOARD_LAYOUTS } from "./keyboard-layouts";
 import { patchKeycapIcons } from "./keyboard-ui";
 import { isMobile } from "./utils";
 import { getSettings } from "./settings";
+import { OCR_ENTRY_ICON } from "./ocr-icon";
 
 /**
  * 运行时结构（按代码顺序）：
@@ -2974,7 +2975,16 @@ function injectEditor(
         ocrButton.setAttribute("role", "button");
         ocrButton.setAttribute("tabindex", "0");
         ocrButton.setAttribute("aria-label", editLabels.ocr);
-        ocrButton.innerHTML = '<svg viewBox="0 0 576 512" style="width:21px;height:18.7px"><path d="M192 96H96v96M384 96h96v96M480 384v96h-96M192 480H96v-96M408 168H216l120 120-120 120h192" fill="none" stroke="currentColor" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        ocrButton.innerHTML = OCR_ENTRY_ICON;
+        const keyboardSvg = keyboardToggle.querySelector("svg");
+        const ocrSvg = ocrButton.querySelector("svg");
+        if (keyboardSvg && ocrSvg) {
+            const rect = keyboardSvg.getBoundingClientRect();
+            if (rect.width && rect.height) {
+                ocrSvg.style.width = `${rect.width}px`;
+                ocrSvg.style.height = `${rect.height}px`;
+            }
+        }
         ocrButton.addEventListener("pointerdown", event => {
             event.preventDefault();
             event.stopPropagation();

@@ -2,6 +2,7 @@ import { MathfieldElement } from "mathlive";
 import { KEYBOARD_LAYOUTS } from "./keyboard-layouts";
 import { patchKeycapIcons } from "./keyboard-ui";
 import { getSettings } from "./settings";
+import { frontEnd } from "./utils";
 
 const FONTS_DIR = "/plugins/siyuan-plugin-math-keyboard/fonts/";
 const CLIPBOARD_ICON = `<svg viewBox="0 0 512 512" fill="currentColor" aria-hidden="true"><use xlink:href="#svg-paste"/></svg>`;
@@ -84,6 +85,7 @@ function restoreTextarea(textarea: HTMLTextAreaElement, readOnly: boolean, input
 }
 
 function activateSheet(sheet: HTMLElement): boolean {
+    emitDiag("activate enter");
     if (activeSession?.sheet === sheet || sheet.querySelector(".math-keyboard-mobile-switch")) {
         return activeSession?.sheet === sheet;
     }
@@ -91,8 +93,11 @@ function activateSheet(sheet: HTMLElement): boolean {
     const dialogBody = sheet.querySelector(".b3-dialog__body") as HTMLElement | null;
     const textarea = content?.querySelector("textarea") as HTMLTextAreaElement | null;
     if (!content || !dialogBody || !textarea || textarea.readOnly) {
+        emitDiag("activate reject content=" + !!content + " body=" + !!dialogBody +
+            " textarea=" + !!textarea + " readonly=" + (textarea?.readOnly ? 1 : 0));
         return false;
     }
+    emitDiag("activate dom-ready");
 
     disposeActiveSession();
 
@@ -142,7 +147,9 @@ function activateSheet(sheet: HTMLElement): boolean {
     systemButton.setAttribute("aria-label", labels.system);
     switcher.append(mathButton, ocrButton, systemButton);
 
+    emitDiag("activate before-field");
     const mathField = new MathfieldElement();
+    emitDiag("activate field-created");
     mathField.className = "math-keyboard-field math-keyboard-mobile-field";
     mathField.mathVirtualKeyboardPolicy = "manual";
     mathField.setAttribute("math-virtual-keyboard-policy", "manual");
@@ -558,6 +565,9 @@ function scanSheets() {
     }
     const sheets = Array.from(document.querySelectorAll(".editor-tool-sheet")) as HTMLElement[];
     for (const sheet of sheets) {
+        emitDiag("scan candidate math=" + isMathSheet(sheet) +
+            " active=" + (activeSession?.sheet === sheet ? 1 : 0) +
+            " closing=" + (sheet.dataset.dialogClosing || "-"));
         if (isMathSheet(sheet) && activateSheet(sheet)) {
             return;
         }
@@ -571,21 +581,33 @@ function scheduleScan() {
     scanFrame = requestAnimationFrame(scanSheets);
 }
 
+function startSheetObserver() {
+    if (!initialized || sheetObserver) {
+        return;
+    }
+    if (!document.body) {
+        document.addEventListener("DOMContentLoaded", startSheetObserver, { once: true });
+        return;
+    }
+    sheetObserver = new MutationObserver(scheduleScan);
+    sheetObserver.observe(document.body, { childList: true, subtree: true });
+    scheduleScan();
+}
+
 export function initMobileMathKeyboard(
     nextLabels: MobileKeyboardLabels,
     launchOcr?: MobileOcrLauncher
 ) {
     labels = nextLabels;
     ocrLauncher = launchOcr || null;
+    emitDiag("init frontend=" + frontEnd);
     if (initialized) {
         return;
     }
     initialized = true;
     MathfieldElement.fontsDirectory = FONTS_DIR;
     MathfieldElement.soundsDirectory = null;
-    sheetObserver = new MutationObserver(scheduleScan);
-    sheetObserver.observe(document.body, { childList: true, subtree: true });
-    scheduleScan();
+    startSheetObserver();
 }
 
 export function openMobileMathKeyboard() {
@@ -594,6 +616,7 @@ export function openMobileMathKeyboard() {
 
 export function disposeMobileMathKeyboard() {
     initialized = false;
+    document.removeEventListener("DOMContentLoaded", startSheetObserver);
     if (scanFrame) {
         cancelAnimationFrame(scanFrame);
         scanFrame = 0;

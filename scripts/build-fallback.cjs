@@ -122,6 +122,10 @@ function copyGlob(dir, pattern, dst) {
         else console.warn("MISSING " + f);
     }
     copyGlob(path.join(ROOT, "public/i18n"), "*.json", path.join(DIST, "i18n"));
+    const docsImages = path.join(ROOT, "docs", "images");
+    if (fs.existsSync(docsImages)) {
+        copyGlob(docsImages, "*.png", path.join(DIST, "docs", "images"));
+    }
 
     const fontsSrc = path.join(ROOT, "node_modules/mathlive/fonts");
     if (fs.existsSync(fontsSrc)) {

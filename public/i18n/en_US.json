@@ -37,6 +37,8 @@
     "ocrInsert": "Insert formula block",
     "ocrInsertCurrent": "Use in current formula",
     "ocrInsertedCurrent": "Current formula updated",
+    "ocrClearCurrent": "Clear current formula",
+    "ocrClearedCurrent": "Current formula cleared",
     "ocrClose": "Close",
     "ocrBackKeyboard": "Back to math keyboard",
     "ocrCopied": "LaTeX copied",

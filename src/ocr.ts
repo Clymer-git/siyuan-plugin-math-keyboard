@@ -90,7 +90,7 @@ export function mountOcrPanel(
         <button type="button" class="b3-button b3-button--outline" data-mk-ocr-copy disabled>${t("ocrCopy", "复制 LaTeX")}</button>
         <span class="fn__flex-1"></span>
         <button type="button" class="b3-button b3-button--cancel" data-mk-ocr-close>${t("ocrBackKeyboard", "返回公式键盘")}</button>
-        <button type="button" class="b3-button b3-button--text" data-mk-ocr-insert disabled>${t(options.onInsert ? "ocrInsertCurrent" : "ocrInsert", "插入公式块")}</button>
+        <button type="button" class="b3-button b3-button--text" data-mk-ocr-insert disabled>${t(options.onInsert ? "ocrClearCurrent" : "ocrInsert", options.onInsert ? "清除当前公式" : "插入公式块")}</button>
     </div>
 </div>`;
 
@@ -246,16 +246,19 @@ export function mountOcrPanel(
     });
     insertButton.addEventListener("click", async () => {
         const value = resultLatex;
-        if (!value) {
-            return;
-        }
         try {
             if (options.onInsert) {
-                await options.onInsert(value);
+                options.onRecognized?.("");
+                resultLatex = "";
+                await options.onInsert("");
+                showMessage(t("ocrClearedCurrent", "已清除当前公式"));
             } else {
+                if (!value) {
+                    return;
+                }
                 await insertFormulaBlock(value, preferredEditor);
+                showMessage(t("ocrInserted", "公式块已插入"));
             }
-            showMessage(t(options.onInsert ? "ocrInsertedCurrent" : "ocrInserted", "公式块已插入"));
             close();
         } catch (error: any) {
             status.textContent = error?.message || String(error);

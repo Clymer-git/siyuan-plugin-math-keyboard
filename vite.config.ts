@@ -16,6 +16,7 @@ export default defineConfig({
                 { src: "./CHANGELOG*.md", dest: "./" },
                 { src: "./plugin.json", dest: "./" },
                 { src: "./preview.png", dest: "./" },
+                { src: "./docs/images/*", dest: "./docs/images" },
                 { src: "./icon.png", dest: "./" },
                 { src: "./public/i18n/*.json", dest: "./i18n" },
                 { src: "./node_modules/mathlive/fonts/*", dest: "./fonts" },

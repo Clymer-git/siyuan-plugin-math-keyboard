@@ -37,6 +37,8 @@
     "ocrInsert": "插入公式块",
     "ocrInsertCurrent": "写入当前公式",
     "ocrInsertedCurrent": "已写入当前公式",
+    "ocrClearCurrent": "清除当前公式",
+    "ocrClearedCurrent": "已清除当前公式",
     "ocrClose": "关闭",
     "ocrBackKeyboard": "返回公式键盘",
     "ocrCopied": "LaTeX 已复制",

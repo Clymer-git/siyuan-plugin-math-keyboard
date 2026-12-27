@@ -2,11 +2,18 @@
 
 Chinese version: [CHANGELOG.md](CHANGELOG.md)
 
+## 1.2.0-beta.33 · 2026-12-28
+
+- Improved: the Formula OCR entry icon now matches the keyboard toggle icon in size and style.
+- Improved: recognition results offer a "Clear current formula" action, with clear feedback when inserting a formula block or clearing the current formula.
+- Fixed: mobile formula sheet observer now waits for DOM readiness before starting and removes its listener on unload.
+- Improved: added desktop and mobile screenshots plus an explicit install / update notice, and surfaced the latest changes at the top of the README.
+
 ## 1.2.0-beta.26 · 2026-12-27
 
 - New: when an older formula component is still active after installing an update, the plugin now tells you to restart SiYuan instead of silently doing nothing.
 - Improved: unloading the plugin now fully reverts every global patch (textarea select, formula block pointerdown, block menu, IME guard) and the global keyboard layouts, and removes leftover formula containers so reloads no longer stack old and new instances.
-- Improved: kept the runtime version self-check mark so the actually running build can be verified.
+- Improved: the component self-check is now read-only and no longer writes a runtime mark file, while keeping the restart prompt.
 
 ## 1.2.0-beta.25 · 2026-12-27
 

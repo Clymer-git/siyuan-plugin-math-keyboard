@@ -26,8 +26,8 @@ const ocrSrc = fs.readFileSync(path.join(root, "src", "ocr.ts"), "utf8");
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.0-beta.26", plugin.version === "1.2.0-beta.26"],
-    ["diag 版本为 1.2.0-beta.26", /DIAG_VERSION = "1\.2\.0-beta\.26"/.test(diag)],
+    ["plugin.json 版本为 1.2.0-beta.33", plugin.version === "1.2.0-beta.33"],
+    ["diag 版本为 1.2.0-beta.33", /DIAG_VERSION = "1\.2\.0-beta\.33"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
     ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],
@@ -164,6 +164,11 @@ const checks = [
     ["自检只读且不写任何文件", !index.includes("saveData") && !fs.existsSync(path.join(root, "src", "runtime-mark.ts")) && fs.existsSync(path.join(root, "src", "component-check.ts"))],
     ["全局补丁成对登记并可在卸载时撤销", src.includes("function registerGlobalPatch") && src.includes("disposeGlobalPatches();") && src.includes("HTMLTextAreaElement.prototype.select === patchedSelect") && src.includes("guardAbort?.()")],
     ["卸载时还原键盘布局并清理残留容器", src.includes("vkLayoutsBackup") && src.includes('.math-keyboard-container, .math-ocr-inline')],
+    /* 1.2.0-beta.33：合并 KimiCode 分支更新。 */
+    ["OCR 入口图标与键盘开关尺寸对齐", fs.existsSync(path.join(root, "src", "ocr-icon.ts")) && src.includes("OCR_ENTRY_ICON") && src.includes("keyboardSvg.getBoundingClientRect()")],
+    ["清除当前公式文案与行为齐备", !!i18nZh.ocrClearCurrent && !!i18nEn.ocrClearCurrent && !!i18nZh.ocrClearedCurrent && !!i18nEn.ocrClearedCurrent && ocrSrc.includes("ocrClearedCurrent")],
+    ["移动端抽屉观察器兼容 DOM 就绪并可注销", fs.readFileSync(path.join(root, "src", "mobile.ts"), "utf8").includes("DOMContentLoaded") && fs.readFileSync(path.join(root, "src", "mobile.ts"), "utf8").includes("startSheetObserver")],
+    ["界面预览图齐备且随包复制", ["desktop-keyboard.png", "desktop-ocr.png", "mobile-keyboard.png", "mobile-ocr.png"].every(f => fs.existsSync(path.join(root, "docs", "images", f))) && fs.readFileSync(path.join(root, "vite.config.ts"), "utf8").includes("./docs/images/*") && readme.includes("docs/images/desktop-keyboard.png") && readmeZh.includes("docs/images/desktop-keyboard.png")],
 ];
 
 let bad = 0;
