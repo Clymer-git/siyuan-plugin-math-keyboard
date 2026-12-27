@@ -6,7 +6,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 ## What's new
 
-**1.2.0-beta.1** · 2026-12-27
+**1.2.0-beta.24** · 2026-12-27
 
 - New: local formula recognition. Choose, drop, or paste an image; copy the LaTeX, write it into the current formula, or insert it as a formula block. Images are used only for the current recognition.
 - Improved: bundled the Texo recognition model and inference runtime so recognition runs entirely on this device, with no Python, external service, or runtime download.
@@ -25,7 +25,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 ## Compatibility
 
 - SiYuan 3.9.0 or later
-- Current beta: `1.2.0-beta.1`
+- Current beta: `1.2.0-beta.24`
 - After installing a local beta package over an existing installation on mobile, restart the SiYuan app to load the new code. Disabling and re-enabling the plugin does not replace an app restart
 
 ## Formula OCR

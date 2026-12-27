@@ -2,7 +2,7 @@
 
 Chinese version: [CHANGELOG.md](CHANGELOG.md)
 
-## 1.2.0-beta.1 · 2026-12-27
+## 1.2.0-beta.24 · 2026-12-27
 
 - New: local formula recognition. On desktop, an OCR entry sits next to the keyboard toggle inside the formula editor; on mobile, switch between "Math keyboard / Formula OCR / System keyboard". Choose, drop, or paste an image with Ctrl+V to convert it to LaTeX automatically.
 - New: recognition results can be copied as LaTeX, written into the current formula for further editing, or inserted as a new formula block. Images are used only for the current recognition and released when replaced, completed, rejected, or closed, with no image or history storage.
