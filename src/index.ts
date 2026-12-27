@@ -20,6 +20,7 @@ import {
 import type { PluginSettings } from "./settings";
 import { installDiagnostics, uninstallDiagnostics } from "./diag";
 import { disposeOcrDialogs, mountOcrPanel } from "./ocr";
+import { writeRuntimeMark } from "./runtime-mark";
 
 /**
  * 顶栏 ∑ 使用固定 SVG 轮廓，不依赖设备字体。
@@ -34,6 +35,8 @@ export default class MathKeyboardPlugin extends Plugin {
 
     async onload() {
         this.unloaded = false;
+        // 验证用：记录本次实际被执行的构建版本，供外部判断是否需要重启。
+        writeRuntimeMark(this);
         const i = this.i18n;
         // 先加载设置，再启动任何面板监视器，避免首轮注入误用平台默认值。
         const settings = await loadSettings(this);

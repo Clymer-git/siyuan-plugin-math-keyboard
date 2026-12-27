@@ -26,8 +26,8 @@ const ocrSrc = fs.readFileSync(path.join(root, "src", "ocr.ts"), "utf8");
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.0-beta.24", plugin.version === "1.2.0-beta.24"],
-    ["diag 版本为 1.2.0-beta.24", /DIAG_VERSION = "1\.2\.0-beta\.24"/.test(diag)],
+    ["plugin.json 版本为 1.2.0-beta.25", plugin.version === "1.2.0-beta.25"],
+    ["diag 版本为 1.2.0-beta.25", /DIAG_VERSION = "1\.2\.0-beta\.25"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
     ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],
@@ -160,6 +160,7 @@ const checks = [
     ["中英文 OCR 文案键完整且无硬编码英文 tooltip", ["ocrTitle", "ocrUndo", "ocrRedo", "ocrPaste", "ocrEntryLabel", "ocrNoDocument", "ocrUnsupported", "ocrImagePixels"].every(k => i18nZh[k] && i18nEn[k]) && !src.includes('data-tooltip="Undo"') && !src.includes('aria-label="公式识别 / Formula OCR"')],
     ["内置模型 AGPL-3.0 许可随包并已说明", modelLicense.includes("GNU AFFERO GENERAL PUBLIC LICENSE") && licenseText.includes("AGPL-3.0") && readme.includes("AGPL-3.0") && readmeZh.includes("AGPL-3.0")],
     ["OCR 资源路径按插件目录推导", fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes("location?.pathname") && !fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes('const PLUGIN_ROOT = "/plugins/siyuan-plugin-math-keyboard"')],
+    ["验证用运行标记写入 onload", index.includes("writeRuntimeMark(this)") && fs.existsSync(path.join(root, "src", "runtime-mark.ts"))],
 ];
 
 let bad = 0;
