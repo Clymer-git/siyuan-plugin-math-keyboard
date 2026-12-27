@@ -52,5 +52,6 @@
     "ocrNotReady": "Local recognition model is not ready",
     "ocrImagePixels": "Unable to read image pixels",
     "ocrLocalFailed": "Local formula recognition failed",
-    "ocrClosed": "Formula recognition closed"
+    "ocrClosed": "Formula recognition closed",
+    "updateRestartTip": "An older formula component is still active. Restart SiYuan to fully apply the update."
 }

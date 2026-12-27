@@ -52,5 +52,6 @@
     "ocrNotReady": "本地识别模型未就绪",
     "ocrImagePixels": "无法读取图片像素",
     "ocrLocalFailed": "本地公式识别失败",
-    "ocrClosed": "公式识别已关闭"
+    "ocrClosed": "公式识别已关闭",
+    "updateRestartTip": "检测到旧版公式组件仍在运行，重启思源后新版才会完全生效。"
 }

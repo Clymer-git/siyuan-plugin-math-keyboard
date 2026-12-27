@@ -30,6 +30,28 @@ let activeCleanup: (() => void) | null = null;
 // 布局 tab 的本地化标签（与 KEYBOARD_LAYOUTS 顺序一致），由 index.ts 按界面语言传入
 let tabLabels = ["123", "Symbols", "ABC", "αβγ", "结构"];
 let editLabels = { undo: "撤销", redo: "重做", paste: "粘贴", ocr: "公式识别" };
+/**
+ * 全局补丁的卸载入口：安装时登记，插件卸载时统一撤销。
+ *
+ * 覆盖安装后重载插件时，页面上的旧实例可能还留着监听、原型包装与全局钩子；
+ * 新实例若再装一遍就会新旧叠加。所有全局副作用都必须成对登记，卸载时逐个还原。
+ */
+const globalPatchDisposers: Array<() => void> = [];
+function registerGlobalPatch(dispose: () => void) {
+    globalPatchDisposers.push(dispose);
+}
+function disposeGlobalPatches() {
+    while (globalPatchDisposers.length) {
+        const dispose = globalPatchDisposers.pop();
+        try {
+            dispose?.();
+        } catch (e) {
+            // 单个补丁还原失败不得阻断其余清理。
+        }
+    }
+}
+/** 记录被本插件改写过的全局键盘布局，卸载时还原。 */
+let vkLayoutsBackup: { vk: any; layouts: any } | null = null;
 let ocrLauncher: ((
     container: HTMLElement,
     onRecognized: (latex: string) => void,
@@ -332,6 +354,25 @@ function installMobileImeGuard() {
         return;
     }
     w.__mkImeGuardV3 = true;
+
+    /* 卸载可逆：本函数注册的所有监听统一挂在一个 AbortController 上，
+     * 插件卸载时 abort() 一次性撤销，避免重载后新旧守卫叠加。 */
+    let guardAbort: (() => void) | null = null;
+    let guardSignal: AbortSignal | undefined;
+    if (typeof AbortController !== "undefined") {
+        const controller = new AbortController();
+        guardSignal = controller.signal;
+        guardAbort = () => controller.abort();
+    }
+    const guardOpts = (capture: boolean): AddEventListenerOptions => {
+        const opts: AddEventListenerOptions = { capture };
+        if (guardSignal) {
+            opts.signal = guardSignal;
+        }
+        return opts;
+    };
+    /** 被本守卫包装过 hide() 的全局键盘对象，卸载时还原。 */
+    let guardedVk: any = null;
 
     /** 最近一次点中表格单元格（含 .table__cell-editor）的时间戳 */
     let lastTableTouchAt = 0;
@@ -664,7 +705,7 @@ function installMobileImeGuard() {
                 rememberCellIndex(realCell);
             }
         },
-        true
+        guardOpts(true)
     );
 
     // 1.5) 记录「落在单元格内的折叠选区」（v0.4.1）
@@ -700,7 +741,7 @@ function installMobileImeGuard() {
         } catch (e) {
             // ignore
         }
-    });
+    }, guardOpts(false));
 
     // 2) 掐掉 IME 收起时 WebView 补发的「假 click」——这是真正的凶手。
     //    思源 mobile/index.ts:136-138 有一个全局冒泡监听：
@@ -750,7 +791,7 @@ function installMobileImeGuard() {
         }
         dbg("block-click", elDesc(t));
     };
-    window.addEventListener("click", onBlockClick, true);
+    window.addEventListener("click", onBlockClick, guardOpts(true));
 
     // 3) 屏蔽收起窗口内的 vk.hide() 噪声。
     //    IME 收起会让 WebView 补发一次 touch/click，落到 document 上时
@@ -761,7 +802,7 @@ function installMobileImeGuard() {
         if (!vk || typeof vk.hide !== "function" || vk.__mkHideGuarded) {
             return;
         }
-        const origHide = vk.hide.bind(vk);
+        const rawHide = vk.hide;
         vk.hide = function (...args: any[]) {
             // 块菜单是用户明确要离开公式输入，不能让 IME 假点击窗口把 hide 拒掉。
             if (now() < guardUntil && !forceVkHide && !isBlockMenuSwitch()) {
@@ -771,9 +812,11 @@ function installMobileImeGuard() {
             /* v0.5.0：这里**只**保留上面那 1~2s 的「收 IME 假点击」窗口。
              * v0.4.8 曾在这里按会话状态拦截所有 hide，连键盘自己的折叠按钮
              * 都被拒；现已删除 —— 用户主动收键盘必须立刻生效。 */
-            return origHide(...args);
+            return rawHide.apply(this, args);
         };
         vk.__mkHideGuarded = true;
+        vk.__mkRawHide = rawHide;
+        guardedVk = vk;
     };
     // 设置阶段不一定能拿到 mathVirtualKeyboard（MathLive 可能晚一拍初始化），
     // 所以 collapse() 里还会再补一次，避免整段守卫静默失效。
@@ -1017,8 +1060,10 @@ function installMobileImeGuard() {
         watchPanel(p);
     };
 
+    let guardBodyObserver: MutationObserver | null = null;
     try {
-        new MutationObserver(check).observe(document.body, {
+        guardBodyObserver = new MutationObserver(check);
+        guardBodyObserver.observe(document.body, {
             childList: true,
             subtree: true,
         });
@@ -1050,7 +1095,7 @@ function installMobileImeGuard() {
                 collapse(p, "kb-pointerdown");
             }
         },
-        true
+        guardOpts(true)
     );
 
     /* 块菜单切换：一次性结束 IME 保护窗口；菜单关闭后把面板身份清空，
@@ -1081,6 +1126,31 @@ function installMobileImeGuard() {
     w.addEventListener("pagehide", () => {
         clearInterval(panelTimer);
         panelTimer = null;
+    }, guardOpts(false));
+
+    registerGlobalPatch(() => {
+        try {
+            guardAbort?.();
+        } catch (e) {
+            // ignore
+        }
+        clearInterval(panelTimer);
+        panelTimer = null;
+        panelClassObserver?.disconnect();
+        panelClassObserver = null;
+        guardBodyObserver?.disconnect();
+        guardBodyObserver = null;
+        if (guardedVk && guardedVk.__mkHideGuarded && guardedVk.__mkRawHide) {
+            guardedVk.hide = guardedVk.__mkRawHide;
+            delete guardedVk.__mkRawHide;
+            delete guardedVk.__mkHideGuarded;
+        }
+        guardedVk = null;
+        delete w.__mkRestoreFocusable;
+        delete w.__mkCancelImeGuardForMenu;
+        delete w.__mkResumeImeGuardAfterMenu;
+        delete w.__mkImeGuardV3;
+        panelRef = null;
     });
 }
 
@@ -1207,7 +1277,7 @@ function patchTabLabels(container: HTMLElement, mf: MathfieldElement) {
  */
 function patchTextareaSelect() {
     const originalSelect = HTMLTextAreaElement.prototype.select;
-    HTMLTextAreaElement.prototype.select = function (
+    const patchedSelect = function (
         this: HTMLTextAreaElement
     ) {
         const panel = this.closest(".protyle-util") as HTMLElement | null;
@@ -1227,6 +1297,13 @@ function patchTextareaSelect() {
         }
         return originalSelect.call(this);
     };
+    HTMLTextAreaElement.prototype.select = patchedSelect;
+    registerGlobalPatch(() => {
+        // 只还原自己装的那一层，避免误拆别的插件或后续版本的包装。
+        if (HTMLTextAreaElement.prototype.select === patchedSelect) {
+            HTMLTextAreaElement.prototype.select = originalSelect;
+        }
+    });
 }
 
 /**
@@ -1236,33 +1313,33 @@ function patchTextareaSelect() {
  * 在 pointerdown 捕获阶段（早于思源的 click 处理 showRender）就清除活动焦点。
  */
 function patchMathBlockPointerdown() {
-    document.addEventListener(
-        "pointerdown",
-        (event) => {
-            const target = event.target as HTMLElement | null;
-            if (!target || !target.closest) {
-                return;
+    const onMathBlockPointerdown = (event: PointerEvent) => {
+        const target = event.target as HTMLElement | null;
+        if (!target || !target.closest) {
+            return;
+        }
+        if (!target.closest('[data-subtype="math"]')) {
+            return;
+        }
+        const ae = document.activeElement as HTMLElement | null;
+        if (
+            ae &&
+            ae !== document.body &&
+            ae !== document.documentElement
+        ) {
+            try {
+                ae.blur();
+            } catch (e) {
+                // ignore
             }
-            if (!target.closest('[data-subtype="math"]')) {
-                return;
-            }
-            const ae = document.activeElement as HTMLElement | null;
-            if (
-                ae &&
-                ae !== document.body &&
-                ae !== document.documentElement
-            ) {
-                try {
-                    ae.blur();
-                } catch (e) {
-                    // ignore
-                }
-            }
-            // 核心：临时禁用点击区域的 contenteditable，阻止 WebView 原生唤起系统键盘
-            temporarilyDisableContentEditable(target);
-        },
-        true
-    );
+        }
+        // 核心：临时禁用点击区域的 contenteditable，阻止 WebView 原生唤起系统键盘
+        temporarilyDisableContentEditable(target);
+    };
+    document.addEventListener("pointerdown", onMathBlockPointerdown, true);
+    registerGlobalPatch(() => {
+        document.removeEventListener("pointerdown", onMathBlockPointerdown, true);
+    });
 }
 
 /**
@@ -1329,6 +1406,7 @@ function patchGutterMenuKeyboard() {
 
     let observedMenu: Element | null = null;
     let menuAttrObserver: MutationObserver | null = null;
+    let bodyObserver: MutationObserver | null = null;
     const onMenuChange = () => {
         const visible = isBlockMenuVisible();
         if (visible) {
@@ -1373,7 +1451,7 @@ function patchGutterMenuKeyboard() {
         onMenuChange();
     };
     try {
-        const bodyObserver = new MutationObserver(attachMenuObserver);
+        bodyObserver = new MutationObserver(attachMenuObserver);
         bodyObserver.observe(document.body, {
             childList: true,
             subtree: true,
@@ -1382,6 +1460,21 @@ function patchGutterMenuKeyboard() {
     } catch (e) {
         // ignore
     }
+    registerGlobalPatch(() => {
+        ["pointerdown", "click", "contextmenu"].forEach((type) => {
+            window.removeEventListener(type, onGutterMenuGesture, true);
+        });
+        window.removeEventListener("common-menu-open", onCommonMenuOpen, true);
+        document.removeEventListener("common-menu-open", onCommonMenuOpen, true);
+        clearTimeout(blockMenuCloseTimer);
+        blockMenuCloseTimer = null;
+        menuAttrObserver?.disconnect();
+        menuAttrObserver = null;
+        bodyObserver?.disconnect();
+        bodyObserver = null;
+        observedMenu = null;
+        clearBlockMenuSwitch();
+    });
 }
 
 /**
@@ -1436,6 +1529,7 @@ export function initMathLive(
     );
     const vk = window.mathVirtualKeyboard;
     if (vk) {
+        vkLayoutsBackup = { vk, layouts: vk.layouts };
         vk.layouts = KEYBOARD_LAYOUTS;
     }
 }
@@ -1474,6 +1568,27 @@ export function uninstallMathLive() {
     sharedShowRenderProtos = new WeakSet<object>();
     sharedSetInlineMarkProtos = new WeakSet<object>();
     document.body.style.removeProperty("--contains-highlight-background-color");
+    /* 卸载可逆：撤销所有全局补丁、还原全局键盘布局，并清掉旧实例注入的容器。
+     * 覆盖安装后重载插件时，页面上的公式输入框仍绑定旧构建的组件；把旧容器移除，
+     * 新实例才能在下次打开公式时用新版组件重新注入。 */
+    disposeGlobalPatches();
+    if (vkLayoutsBackup) {
+        try {
+            if (vkLayoutsBackup.vk && vkLayoutsBackup.vk.layouts === KEYBOARD_LAYOUTS) {
+                vkLayoutsBackup.vk.layouts = vkLayoutsBackup.layouts;
+            }
+        } catch (e) {
+            // ignore
+        }
+        vkLayoutsBackup = null;
+    }
+    try {
+        document
+            .querySelectorAll(".math-keyboard-container, .math-ocr-inline")
+            .forEach((el) => el.remove());
+    } catch (e) {
+        // ignore
+    }
 }
 
 /* ---------- 可选诊断通道：关闭时不创建或分发事件 ---------- */

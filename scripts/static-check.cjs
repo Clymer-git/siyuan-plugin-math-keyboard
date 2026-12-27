@@ -26,8 +26,8 @@ const ocrSrc = fs.readFileSync(path.join(root, "src", "ocr.ts"), "utf8");
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.0-beta.25", plugin.version === "1.2.0-beta.25"],
-    ["diag 版本为 1.2.0-beta.25", /DIAG_VERSION = "1\.2\.0-beta\.25"/.test(diag)],
+    ["plugin.json 版本为 1.2.0-beta.26", plugin.version === "1.2.0-beta.26"],
+    ["diag 版本为 1.2.0-beta.26", /DIAG_VERSION = "1\.2\.0-beta\.26"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
     ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],
@@ -161,6 +161,9 @@ const checks = [
     ["内置模型 AGPL-3.0 许可随包并已说明", modelLicense.includes("GNU AFFERO GENERAL PUBLIC LICENSE") && licenseText.includes("AGPL-3.0") && readme.includes("AGPL-3.0") && readmeZh.includes("AGPL-3.0")],
     ["OCR 资源路径按插件目录推导", fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes("location?.pathname") && !fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes('const PLUGIN_ROOT = "/plugins/siyuan-plugin-math-keyboard"')],
     ["验证用运行标记写入 onload", index.includes("writeRuntimeMark(this)") && fs.existsSync(path.join(root, "src", "runtime-mark.ts"))],
+    ["更新后需重启有明确提示", index.includes("mark?.stale") && index.includes("updateRestartTip") && !!i18nZh.updateRestartTip && !!i18nEn.updateRestartTip],
+    ["全局补丁成对登记并可在卸载时撤销", src.includes("function registerGlobalPatch") && src.includes("disposeGlobalPatches();") && src.includes("HTMLTextAreaElement.prototype.select === patchedSelect") && src.includes("guardAbort?.()")],
+    ["卸载时还原键盘布局并清理残留容器", src.includes("vkLayoutsBackup") && src.includes('.math-keyboard-container, .math-ocr-inline')],
 ];
 
 let bad = 0;

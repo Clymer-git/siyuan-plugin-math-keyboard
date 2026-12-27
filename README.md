@@ -6,8 +6,10 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 ## What's new
 
-**1.2.0-beta.25** · 2026-12-27
+**1.2.0-beta.26** · 2026-12-27
 
+- New: if an older formula component is still active after installing an update, the plugin now tells you to restart SiYuan.
+- Improved: unloading the plugin fully reverts every global patch and keyboard layout, and removes leftover formula containers so reloads no longer stack old and new instances.
 - New: local formula recognition. Choose, drop, or paste an image; copy the LaTeX, write it into the current formula, or insert it as a formula block. Images are used only for the current recognition.
 - Improved: bundled the Texo recognition model and inference runtime so recognition runs entirely on this device, with no Python, external service, or runtime download.
 - Improved: unified the desktop edit toolbar to undo, redo, and paste, reduced redraw flicker, and unified Chinese and English UI wording.
@@ -25,7 +27,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 ## Compatibility
 
 - SiYuan 3.9.0 or later
-- Current beta: `1.2.0-beta.25`
+- Current beta: `1.2.0-beta.26`
 - After installing a local beta package over an existing installation on mobile, restart the SiYuan app to load the new code. Disabling and re-enabling the plugin does not replace an app restart
 
 ## Formula OCR

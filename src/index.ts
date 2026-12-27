@@ -1,4 +1,4 @@
-import { Plugin } from "siyuan";
+import { Plugin, showMessage } from "siyuan";
 import "./index.scss";
 import {
     initMathLive,
@@ -35,9 +35,20 @@ export default class MathKeyboardPlugin extends Plugin {
 
     async onload() {
         this.unloaded = false;
-        // 验证用：记录本次实际被执行的构建版本，供外部判断是否需要重启。
-        writeRuntimeMark(this);
         const i = this.i18n;
+        // 记录本次实际被执行的构建版本；若页面上仍是旧版公式组件，明确提示需重启。
+        const mark = writeRuntimeMark(this);
+        if (mark?.stale) {
+            try {
+                showMessage(
+                    (i as any).updateRestartTip ||
+                        "检测到旧版公式组件仍在运行，重启思源后新版才会完全生效。",
+                    8000
+                );
+            } catch (e) {
+                // 提示失败不得影响插件加载。
+            }
+        }
         // 先加载设置，再启动任何面板监视器，避免首轮注入误用平台默认值。
         const settings = await loadSettings(this);
         if (this.unloaded) {

@@ -2,6 +2,12 @@
 
 Chinese version: [CHANGELOG.md](CHANGELOG.md)
 
+## 1.2.0-beta.26 · 2026-12-27
+
+- New: when an older formula component is still active after installing an update, the plugin now tells you to restart SiYuan instead of silently doing nothing.
+- Improved: unloading the plugin now fully reverts every global patch (textarea select, formula block pointerdown, block menu, IME guard) and the global keyboard layouts, and removes leftover formula containers so reloads no longer stack old and new instances.
+- Improved: kept the runtime version self-check mark so the actually running build can be verified.
+
 ## 1.2.0-beta.25 · 2026-12-27
 
 - New: local formula recognition. On desktop, an OCR entry sits next to the keyboard toggle inside the formula editor; on mobile, switch between "Math keyboard / Formula OCR / System keyboard". Choose, drop, or paste an image with Ctrl+V to convert it to LaTeX automatically.
