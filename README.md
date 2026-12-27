@@ -10,7 +10,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 **1.2.0** · 2026-12-28 (since 1.1.0)
 
-- New: local formula recognition. On desktop, tap the recognition icon next to the keyboard toggle inside the formula editor; on mobile, choose "Formula OCR" at the top of the formula sheet. Choose, drop, or paste a formula screenshot to convert it to LaTeX automatically. Copy the result, write it into the current formula, clear the current formula, or insert it as a new formula block. Recognition runs entirely on this device with no internet connection or extra setup, and images are released right after use with no history saved.
+- New: local formula recognition. On desktop, tap the recognition icon next to the keyboard toggle inside the formula editor; on mobile, choose "Formula OCR" at the top of the formula sheet. Choose, drop, or paste a formula screenshot to convert it to LaTeX automatically. The recognized LaTeX fills the current formula; copy it, return to the keyboard for further editing, or clear the current formula. Recognition runs entirely on this device with no internet connection or extra setup, and images are released right after use with no history saved.
 - Improved: tidied up the desktop edit buttons to undo, redo, and paste; aligned the recognition icon with the keyboard toggle and unified Chinese and English UI wording. Disabling the plugin now cleans up more thoroughly so re-enabling it is more reliable.
 - Improved: after installing an update, if an older formula component is still active, the plugin clearly tells you to restart SiYuan.
 - Fixed: the mobile formula sheet could fail to appear promptly or leave leftovers after closing in some cases.
@@ -48,7 +48,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 - On PC, open Formula OCR next to the keyboard toggle and choose, drop, or paste an image. On mobile, use the Math keyboard / Formula OCR / System keyboard tabs and upload a formula screenshot from the device. Recognized LaTeX fills the current formula automatically.
 - The plugin bundles the Texo FP32 ONNX model (about 80 MB), tokenizer, and Transformers.js runtime. Recognition runs locally in a Web Worker on PC and mobile with no Python, external service, model directory configuration, or runtime download.
-- Copy the LaTeX, return to the keyboard for adjustments, or clear the current formula; you can also insert a new formula block.
+- Copy the LaTeX, return to the keyboard for adjustments, or clear the current formula.
 - Images are used only for the current recognition and are released when replaced, completed, rejected, or closed. No images, Base64 data, or recognition history is saved.
 
 ## Links
