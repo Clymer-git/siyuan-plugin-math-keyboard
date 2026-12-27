@@ -17,12 +17,17 @@ const changelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
 const changelogEn = fs.readFileSync(path.join(root, "CHANGELOG_en.md"), "utf8");
 const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
 const readmeZh = fs.readFileSync(path.join(root, "README_zh_CN.md"), "utf8");
+const licenseText = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
+const modelLicense = fs.readFileSync(path.join(root, "models", "texo", "LICENSE"), "utf8");
+const i18nZh = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "zh_CN.json"), "utf8"));
+const i18nEn = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "en_US.json"), "utf8"));
+const ocrSrc = fs.readFileSync(path.join(root, "src", "ocr.ts"), "utf8");
 
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.1.0", plugin.version === "1.1.0"],
-    ["diag 版本为 1.1.0", /DIAG_VERSION = "1\.1\.0"/.test(diag)],
+    ["plugin.json 版本为 1.2.0-beta.1", plugin.version === "1.2.0-beta.1"],
+    ["diag 版本为 1.2.0-beta.1", /DIAG_VERSION = "1\.2\.0-beta\.1"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
     ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],
@@ -57,7 +62,7 @@ const checks = [
     ["伴随 UI（快捷工具条）选择器存在", src.includes("const COMPANION_UI_SELECTOR") && src.includes("#syMobileToolbarSheet")],
     ["伴随 UI 用前缀通配覆盖整个面板", src.includes('"[class*=\'sy-mb\']"') || src.includes("[class*='sy-mb']")],
     ["伴随 UI 判定函数存在", src.includes("function isCompanionUi(")],
-    ["点面板外关键盘时豁免工具条", /const inPanel =[\s\S]{0,400}?isCompanionUi\(t\)/.test(src) || src.includes("if (isCompanionUi(t)) {\n                return;\n            }")],
+    ["点面板外关键盘时豁免工具条", /const inPanel =[\s\S]{0,400}?isCompanionUi\(t\)/.test(src) || src.includes("if (!t || !t.closest || isCompanionUi(t))")],
     ["外部手势判定里工具条算 UI", src.includes("const inCompanion = !inKb && isCompanionUi(t)")],
     ["假 click 拦截放行工具条", src.includes("t.closest(COMPANION_UI_SELECTOR)")],
     ["看护只让位给工具条里的输入控件", src.includes("if (ae0 && isCompanionEditable(ae0))") && src.includes("function isCompanionEditable(")],
@@ -149,6 +154,12 @@ const checks = [
     ["中英文更新日志均包含当前版本", changelog.includes("## " + plugin.version + " ·") && changelogEn.includes("## " + plugin.version + " ·")],
     ["README 顶部展示当前版本并链接日志", readmeZh.includes("**" + plugin.version + "** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**" + plugin.version + "** ·") && readme.includes("CHANGELOG_en.md")],
     ["更新日志按版本倒序", changelog.indexOf("## " + plugin.version + " ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## " + plugin.version + " ·") < changelogEn.indexOf("## 1.0.0 ·")],
+    /* 1.2.0：本地公式识别、双语文案与第三方许可说明。 */
+    ["OCR 模块齐备且图片当次释放", ocrSrc.includes("URL.revokeObjectURL(imageUrl)") && ocrSrc.includes("data-mk-ocr-dropzone") && fs.existsSync(path.join(root, "src", "ocr-local.ts")) && fs.existsSync(path.join(root, "src", "ocr-worker.ts")) && fs.existsSync(path.join(root, "src", "ocr-image.ts"))],
+    ["OCR 模型与运行库随包提供", fs.existsSync(path.join(root, "models", "texo", "onnx", "encoder_model.onnx")) && fs.existsSync(path.join(root, "models", "texo", "onnx", "decoder_model_merged.onnx")) && fs.existsSync(path.join(root, "models", "texo", "tokenizer.json"))],
+    ["中英文 OCR 文案键完整且无硬编码英文 tooltip", ["ocrTitle", "ocrUndo", "ocrRedo", "ocrPaste", "ocrEntryLabel", "ocrNoDocument", "ocrUnsupported", "ocrImagePixels"].every(k => i18nZh[k] && i18nEn[k]) && !src.includes('data-tooltip="Undo"') && !src.includes('aria-label="公式识别 / Formula OCR"')],
+    ["内置模型 AGPL-3.0 许可随包并已说明", modelLicense.includes("GNU AFFERO GENERAL PUBLIC LICENSE") && licenseText.includes("AGPL-3.0") && readme.includes("AGPL-3.0") && readmeZh.includes("AGPL-3.0")],
+    ["OCR 资源路径按插件目录推导", fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes("location?.pathname") && !fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes('const PLUGIN_ROOT = "/plugins/siyuan-plugin-math-keyboard"')],
 ];
 
 let bad = 0;

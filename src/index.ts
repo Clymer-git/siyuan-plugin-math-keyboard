@@ -19,6 +19,7 @@ import {
 } from "./settings";
 import type { PluginSettings } from "./settings";
 import { installDiagnostics, uninstallDiagnostics } from "./diag";
+import { disposeOcrDialogs, mountOcrPanel } from "./ocr";
 
 /**
  * 顶栏 ∑ 使用固定 SVG 轮廓，不依赖设备字体。
@@ -56,12 +57,25 @@ export default class MathKeyboardPlugin extends Plugin {
                 tabs: tabLabels,
                 math: i.mathKeyboardMode || "Math keyboard",
                 system: i.systemKeyboardMode || "System keyboard",
+                ocr: i.ocrTitle || "Formula OCR",
                 clipboard: i.pasteFromClipboard || "Paste from clipboard",
                 menu: i.mathMenu || "Math menu",
-            });
+            }, (container, onRecognized, onInsert, onClose) =>
+                mountOcrPanel(this, container, { onRecognized, onInsert, onClose, mobile: true })
+            );
             this.eventBus.on("open-noneditableblock", openMobileMathKeyboard);
         } else {
-            initMathLive(tabLabels);
+            initMathLive(
+                tabLabels,
+                (container, onRecognized, onInsert, onClose) =>
+                    mountOcrPanel(this, container, { onRecognized, onInsert, onClose }),
+                {
+                    undo: i.ocrUndo || "Undo",
+                    redo: i.ocrRedo || "Redo",
+                    paste: i.ocrPaste || "Paste from Clipboard",
+                    ocr: i.ocrEntryLabel || "Formula OCR",
+                }
+            );
             this.eventBus.on("open-noneditableblock", openMathKeyboard);
         }
     }
@@ -88,6 +102,7 @@ export default class MathKeyboardPlugin extends Plugin {
         } else {
             uninstallMathLive();
         }
+        disposeOcrDialogs();
         uninstallDiagnostics();
     }
 

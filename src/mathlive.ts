@@ -29,6 +29,13 @@ let initialized = false;
 let activeCleanup: (() => void) | null = null;
 // 布局 tab 的本地化标签（与 KEYBOARD_LAYOUTS 顺序一致），由 index.ts 按界面语言传入
 let tabLabels = ["123", "Symbols", "ABC", "αβγ", "结构"];
+let editLabels = { undo: "撤销", redo: "重做", paste: "粘贴", ocr: "公式识别" };
+let ocrLauncher: ((
+    container: HTMLElement,
+    onRecognized: (latex: string) => void,
+    onInsert: (latex: string) => void,
+    onClose: () => void
+) => () => void) | null = null;
 
 /* ── 块菜单任务切换（v0.6.3）──────────────────────────────────────────────
  *
@@ -1077,9 +1084,112 @@ function installMobileImeGuard() {
     });
 }
 
+let stableToolbarPatch: {
+    vk: any;
+    original: (proxy: any) => void;
+    originalRender: () => void;
+    observer: MutationObserver | null;
+} | null = null;
+
+function attachToolbarObserver(vk: any, mf: MathfieldElement, container: HTMLElement) {
+    stableToolbarPatch?.observer?.disconnect();
+    const observer = new MutationObserver(() => patchTabLabels(container, mf));
+    if (vk.element) {
+        observer.observe(vk.element, { childList: true, subtree: true });
+    }
+    if (stableToolbarPatch) {
+        stableToolbarPatch.observer = observer;
+    }
+}
+
+function stabilizeEditToolbarUpdates(vk: any, mf: MathfieldElement, container: HTMLElement) {
+    if (stableToolbarPatch?.vk === vk) {
+        vk.updateToolbar = stableToolbarPatch.original;
+        vk.render = stableToolbarPatch.originalRender;
+        stableToolbarPatch.observer?.disconnect();
+        stableToolbarPatch = null;
+    }
+    const original = vk.updateToolbar.bind(vk);
+    const originalRender = vk.render.bind(vk);
+    let lastElement: HTMLElement | null = null;
+    let lastShifted: boolean | null = null;
+    vk.render = () => {
+        const element = vk.element as HTMLElement | undefined;
+        const shifted = !!vk.isShifted;
+        if (element !== lastElement || shifted || shifted !== lastShifted) {
+            originalRender();
+        }
+        lastElement = element || null;
+        lastShifted = shifted;
+        patchTabLabels(container, mf);
+        attachToolbarObserver(vk, mf, container);
+    };
+    vk.updateToolbar = (proxy: any) => {
+        const element = vk.element;
+        if (!element) {
+            original(proxy);
+            return;
+        }
+        element.classList.toggle("is-math-mode", proxy.mode === "math");
+        element.classList.toggle("is-text-mode", proxy.mode === "text");
+        element.classList.toggle("can-undo", proxy.canUndo);
+        element.classList.toggle("can-redo", proxy.canRedo);
+        element.classList.toggle("can-copy", !proxy.selectionIsCollapsed);
+        element.classList.toggle("can-cut", !proxy.selectionIsCollapsed);
+        element.classList.toggle("can-paste", true);
+        element.querySelectorAll(".ML__edit-toolbar.right").forEach(right => {
+            right.querySelector('[data-command="undo"]')
+                ?.classList.toggle("disabled", proxy.canUndo === false);
+            right.querySelector('[data-command="redo"]')
+                ?.classList.toggle("disabled", proxy.canRedo === false);
+        });
+        patchTabLabels(container, mf);
+    };
+    stableToolbarPatch = { vk, original, originalRender, observer: null };
+    attachToolbarObserver(vk, mf, container);
+}
+
+function restoreStableToolbarUpdates(vk: any) {
+    if (stableToolbarPatch?.vk === vk) {
+        vk.updateToolbar = stableToolbarPatch.original;
+        vk.render = stableToolbarPatch.originalRender;
+        stableToolbarPatch.observer?.disconnect();
+        stableToolbarPatch = null;
+    }
+}
+
+function patchEditToolbar(container: HTMLElement, mf: MathfieldElement) {
+    const toolbars = container.querySelectorAll(".ML__edit-toolbar.right");
+    if (!toolbars.length) {
+        return;
+    }
+    let undoDisabled = false;
+    let redoDisabled = false;
+    try {
+        undoDisabled = mf.canUndo() === false;
+        redoDisabled = mf.canRedo() === false;
+    } catch (e) {
+        // MathLive 尚未完成首次挂载时先按可用状态展示。
+    }
+    const signature = `${undoDisabled ? 1 : 0}:${redoDisabled ? 1 : 0}`;
+    const expected = ['"undo"', '"redo"', '"pasteFromClipboard"'].join(",");
+    toolbars.forEach(toolbar => {
+        const right = toolbar as HTMLElement;
+        const commands = Array.from(right.querySelectorAll(".action"))
+            .map(action => action.getAttribute("data-command") || "")
+            .join(",");
+        if (right.dataset.mkToolbar === signature && commands === expected) {
+            return;
+        }
+        right.dataset.mkToolbar = signature;
+        right.innerHTML = `<div class="action${undoDisabled ? " disabled" : ""}" data-command='"undo"' data-tooltip="${editLabels.undo}"><svg><use xlink:href="#svg-undo"/></svg></div><div class="action${redoDisabled ? " disabled" : ""}" data-command='"redo"' data-tooltip="${editLabels.redo}"><svg><use xlink:href="#svg-redo"/></svg></div><div class="action" data-command='"pasteFromClipboard"' data-tooltip="${editLabels.paste}"><svg><use xlink:href="#svg-paste"/></svg></div>`;
+    });
+}
+
 /** 把键盘各层工具条上的 tab 标签替换为本地化文案 */
-function patchTabLabels(container: HTMLElement) {
+function patchTabLabels(container: HTMLElement, mf: MathfieldElement) {
     patchKeycapIcons(container);
+    patchEditToolbar(container, mf);
     const tabs = container.querySelectorAll(".MLK__toolbar .left > div");
     tabs.forEach((tab, i) => {
         const label = tabLabels[i % tabLabels.length];
@@ -1278,10 +1388,23 @@ function patchGutterMenuKeyboard() {
  * 插件加载时调用一次。
  * 注意：fontsDirectory 必须在创建任何 math-field 之前设置，之后修改无效。
  */
-export function initMathLive(labels?: string[]) {
+export function initMathLive(
+    labels?: string[],
+    launchOcr?: (
+        container: HTMLElement,
+        onRecognized: (latex: string) => void,
+        onInsert: (latex: string) => void,
+        onClose: () => void
+    ) => () => void,
+    extraLabels?: { undo?: string; redo?: string; paste?: string; ocr?: string }
+) {
     if (labels && labels.length > 0) {
         tabLabels = labels;
     }
+    if (extraLabels) {
+        editLabels = { ...editLabels, ...extraLabels };
+    }
+    ocrLauncher = launchOcr || null;
     if (initialized) {
         return;
     }
@@ -1332,6 +1455,7 @@ export function disposeMathKeyboard() {
 
 export function uninstallMathLive() {
     initialized = false;
+    ocrLauncher = null;
     panelWatcherCleanup?.();
     disposeMathKeyboard();
     mathSessionSeq++;
@@ -2677,6 +2801,73 @@ function injectEditor(
     );
     wrapper.appendChild(mf);
 
+    let ocrButton: HTMLElement | null = null;
+    let ocrContainer: HTMLElement | null = null;
+    let ocrDispose: (() => void) | null = null;
+    const closeOcr = () => {
+        ocrDispose?.();
+        ocrDispose = null;
+        ocrContainer?.remove();
+        ocrContainer = null;
+        kbContainer.hidden = false;
+        if (sessionActive && sessionId === mathSessionSeq) {
+            try {
+                vk?.show();
+                mf.focus();
+            } catch (e) {
+                // ignore
+            }
+        }
+    };
+    const openOcr = () => {
+        if (!ocrLauncher || ocrContainer) {
+            return;
+        }
+        kbContainer.hidden = true;
+        vk?.hide();
+        ocrContainer = document.createElement("div");
+        ocrContainer.className = "math-keyboard-container math-ocr-inline";
+        kbContainer.after(ocrContainer);
+        ocrDispose = ocrLauncher(
+            ocrContainer,
+            latex => {
+                mf.setValue(latex);
+                onMfInput();
+                flushPending("ocr");
+            },
+            () => {
+                onMfInput();
+                flushPending("ocr");
+                closeOcr();
+            },
+            closeOcr
+        );
+    };
+    const installOcrButton = () => {
+        if (!ocrLauncher || ocrButton || !sessionActive || sessionId !== mathSessionSeq) {
+            return;
+        }
+        const keyboardToggle = mf.shadowRoot?.querySelector(
+            "[part=virtual-keyboard-toggle]"
+        );
+        if (!keyboardToggle) {
+            return;
+        }
+        ocrButton = document.createElement("span");
+        ocrButton.className = "ML__virtual-keyboard-toggle math-ocr-entry";
+        ocrButton.setAttribute("part", "math-ocr-toggle");
+        ocrButton.setAttribute("role", "button");
+        ocrButton.setAttribute("tabindex", "0");
+        ocrButton.setAttribute("aria-label", editLabels.ocr);
+        ocrButton.innerHTML = '<svg viewBox="0 0 576 512" style="width:21px;height:18.7px"><path d="M192 96H96v96M384 96h96v96M480 384v96h-96M192 480H96v-96M408 168H216l120 120-120 120h192" fill="none" stroke="currentColor" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        ocrButton.addEventListener("pointerdown", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            openOcr();
+        });
+        keyboardToggle.after(ocrButton);
+    };
+
     // 占位符高亮：mathlive 0.106 把占位符渲染成空的 <span data-atom-id="...">，
     // 方框字符由 CSS ::before content 绘制；被选中的占位符带 .ML__selected 类。
     // 直接给选中占位符（含 ::before）上蓝底，填入内容后选区消失、蓝底随之消失。
@@ -3002,6 +3193,10 @@ function injectEditor(
      */
     const rebindKeyboard = (tag: string) => {
         if (!sessionActive || sessionId !== mathSessionSeq || isBlockMenuSwitch()) {
+            return;
+        }
+        if (!isMobile) {
+            retargetKeyboard(tag);
             return;
         }
         /* v0.4.8：节流从 1.2s 拉到 2.5s。
@@ -4306,28 +4501,17 @@ function injectEditor(
     let retargetAt = 0;
     let sentinelTimer: any = null;
 
-    /* v0.4.7：可见性判据放宽。
-     * v0.4.6 只认 `.ML__keyboard.is-visible` + 容器高度；如果 MathLive 换了
-     * class 名（0.106 里键盘根节点还有 .MLK__keyboard 这一层），判据会恒为
-     * false → 哨兵每次都把 keyTaps 清掉、永远不判定丢键。这正是 v0.4.6
-     * 日志里 `lost=0` 却仍然「按了不上屏」的原因。 */
+    /* MathLive 收起键盘后仍保留 DOM，不能只按节点或容器高度判断。
+     * 以 .is-visible 和全局 visible 为准，关闭后才能从公式块或面板重新展开。 */
     const kbVisibleNow = () => {
-        if (kbContainer.querySelector(
-            ".ML__keyboard, .MLK__keyboard, [part='keyboard'], .MLK__layer"
-        )) {
-            return true;
-        }
-        if (kbContainer.getBoundingClientRect().height > 40) {
+        if (kbContainer.querySelector(".ML__keyboard.is-visible")) {
             return true;
         }
         try {
-            if ((window.mathVirtualKeyboard as any)?.visible) {
-                return true;
-            }
+            return !!(window.mathVirtualKeyboard as any)?.visible;
         } catch (e) {
-            // ignore
+            return false;
         }
-        return false;
     };
 
     const noteFieldInput = () => {
@@ -4689,6 +4873,8 @@ function injectEditor(
         /* v0.4.6：show() 之后立刻把键盘的编辑目标钉到本次的 math-field。
          * 全局键盘只有一份，上一个会话/面板残留的引用会让按键静默丢掉。 */
         retargetKeyboard("show");
+        stabilizeEditToolbarUpdates(vk, mf, kbContainer);
+        patchTabLabels(kbContainer, mf);
     }
     // 焦点策略：
     // - 桌面端：聚焦 math-field（在 mount 事件后再次聚焦，确保渲染完成后拿到焦点）；
@@ -4730,6 +4916,8 @@ function injectEditor(
 
     // 点击/触摸 math-field 任意位置时，确保焦点落到内部 keyboard-sink
     mf.addEventListener("pointerdown", () => forceFocusField());
+    mf.addEventListener("mount", installOcrButton);
+    setTimeout(installOcrButton, 0);
     mf.addEventListener("mount", () => {
         muteInnerTextarea();
         if (isMobile) {
@@ -4937,62 +5125,58 @@ function injectEditor(
         window.addEventListener("resize", onWinResize);
     }
 
-    // 手动关闭策略：设置「是否手动关闭虚拟键盘」为关闭时，
-    // 点击公式编辑区以外区域自动收起虚拟键盘；点击面板内则保持/恢复显示
-    let onDocPointerdown: ((e: PointerEvent) => void) | null = null;
-    if (!getSettings().manualCloseKeyboard) {
-        // 用键盘 DOM 判断可见性（比 vk.visible 可靠，且只在不可见时才 show，
-        // 避免与 MathLive 切换按钮的收起操作冲突）。
-        // v0.4.7：判据与按键哨兵统一（多认 .MLK__keyboard / vk.visible），
-        // 否则「点面板内恢复键盘」这条分支永远不会执行。
-        const isKbVisible = () => kbVisibleNow();
-        onDocPointerdown = (e: PointerEvent) => {
-            if (isBlockMenuSwitch()) {
-                hideMathKeyboardForBlockMenu("doc-pointerdown");
-                return;
+    // 自动关闭模式点击面板外收起；两种模式都允许从公式块或面板重新展开。
+    const manualClose = getSettings().manualCloseKeyboard;
+    const isKbVisible = () => kbVisibleNow();
+    let onDocPointerdown: ((e: PointerEvent) => void) | null = (e: PointerEvent) => {
+        if (isBlockMenuSwitch()) {
+            hideMathKeyboardForBlockMenu("doc-pointerdown");
+            return;
+        }
+        const t = e.target as HTMLElement | null;
+        if (!t || !t.closest || isCompanionUi(t)) {
+            return;
+        }
+        const isVirtualKeyboardToggle = e.composedPath().some(node =>
+            node instanceof Element && node.getAttribute("part") === "virtual-keyboard-toggle"
+        );
+        if (isVirtualKeyboardToggle) {
+            if (ocrContainer) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                closeOcr();
             }
-            const t = e.target as HTMLElement | null;
-            if (!t || !t.closest) {
-                return;
-            }
-            /* v0.4.6：快捷工具条 / 键盘工具条不属于「公式编辑区以外」。
-             * 之前这里只认 .math-keyboard-* 与 panel，用户一点工具条就 vk.hide()，
-             * 于是「面板刚展开、还没点里面的功能，公式键盘就没了」。 */
-            if (isCompanionUi(t)) {
-                return;
-            }
-            const inPanel =
-                t.closest(".math-keyboard-panel") ||
-                t.closest(".math-keyboard-container") ||
-                panel.contains(t);
-            if (inPanel) {
-                if (vk && !isKbVisible()) {
-                    try {
-                        vk.show();
-                    } catch (err) {
-                        // ignore
-                    }
-                }
-            } else {
-                if (vk && isKbVisible()) {
-                    try {
-                        vk.hide();
-                    } catch (err) {
-                        // ignore
-                    }
+            return;
+        }
+        const inPanel =
+            t.closest(".math-keyboard-panel") ||
+            t.closest(".math-keyboard-container") ||
+            panel.contains(t);
+        if (inPanel || t.closest('[data-subtype="math"]')) {
+            if (vk && !isKbVisible()) {
+                try {
+                    vk.show();
+                } catch (err) {
+                    // ignore
                 }
             }
-        };
-        document.addEventListener("pointerdown", onDocPointerdown, true);
-    }
+        } else if (!manualClose && vk && isKbVisible()) {
+            try {
+                vk.hide();
+            } catch (err) {
+                // ignore
+            }
+        }
+    };
+    document.addEventListener("pointerdown", onDocPointerdown, true);
 
     // 本地化键盘 tab 标签（键盘渲染是异步的，稍等一帧再补丁；
     // 同时监听 DOM 变化，键盘重建后重新补丁）
-    const patchTimer = setTimeout(() => patchTabLabels(kbContainer), 50);
+    const patchTimer = setTimeout(() => patchTabLabels(kbContainer, mf), 50);
     // 键盘布局切换（tab 行数不同）会改变面板高度，节流后重新居中
     let repositionThrottle: any = null;
     const labelObserver = new MutationObserver(() => {
-        patchTabLabels(kbContainer);
+        patchTabLabels(kbContainer, mf);
         clearTimeout(repositionThrottle);
         repositionThrottle = setTimeout(() => repositionPanel(panel, "kb"), 80);
     });
@@ -5259,6 +5443,7 @@ function injectEditor(
             }
         }
         if (vk) {
+            restoreStableToolbarUpdates(vk);
             /* v0.4.6：面板是单例复用的，键盘是全局单例。若新会话已经接管
              * （sessionId 落后于 mathSessionSeq），这把 hide() 会把新会话刚
              * 打开的键盘一起关掉 —— 表现正是「键盘明明在、按键却完全不进」。
@@ -5276,6 +5461,8 @@ function injectEditor(
         }
         // 先拆「豁免壳」（.mk-exempt / display:contents），再移除本体：
         // 面板与 body 都是长期存活的容器，空壳留着会越堆越多。
+        closeOcr();
+        ocrButton?.remove();
         unwrapExempt(wrapper);
         wrapper.remove();
         unwrapExempt(kbContainer);

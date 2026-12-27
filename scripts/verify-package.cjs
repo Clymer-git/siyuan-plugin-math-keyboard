@@ -70,13 +70,26 @@ const JS_KEYS = [
     "sheet-open", // 菜单 sheet 出现后补一次强制 hide（v0.6.3）
     "panel-close", // 块菜单切换时同步关闭公式块弹窗（v0.6.4）
     ".protyle-util:not(.fn__none) .math-keyboard-panel", // 定位当前公式弹窗（v0.6.4）
-    "__mk_def", // 导出处压 footer
+    "data-mk-ocr-dropzone", // 本地公式识别面板（v1.2.0）
+    "math-ocr-inline", // 桌面端与移动端内联识别容器（v1.2.0）
+    "ocrModelPreparing", // 识别模型加载提示（v1.2.0）
 ];
 const CSS_KEYS = [
     "math-keyboard-panel-bottom",
     "--mk-keyboard-height",
     "safe-area-inset-bottom",
     "data-tooltip", // tab 黑底气泡的屏蔽规则
+    "math-ocr-dropzone", // 本地公式识别拖放区（v1.2.0）
+];
+const REQUIRED_FILES = [
+    "assets/ocr-worker.js",
+    "models/texo/config.json",
+    "models/texo/tokenizer.json",
+    "models/texo/LICENSE",
+    "models/texo/onnx/encoder_model.onnx",
+    "models/texo/onnx/decoder_model_merged.onnx",
+    "CHANGELOG.md",
+    "CHANGELOG_en.md",
 ];
 
 (async () => {
@@ -91,6 +104,9 @@ const CSS_KEYS = [
     say("entries : " + names.length);
     say("非法路径: " + (bad.length ? JSON.stringify(bad) : "无"));
     if (bad.length) pass = false;
+    const missingRequired = REQUIRED_FILES.filter(f => !zip.file(f));
+    say("必需文件: " + (missingRequired.length ? "缺失 " + JSON.stringify(missingRequired) : "齐备"));
+    if (missingRequired.length) pass = false;
 
     // ---------- 2. 与 dist 逐字节比对 ----------
     const mism = [];

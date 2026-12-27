@@ -98,11 +98,12 @@ html[data-theme-mode="dark"] .math-keyboard-field {
  * 限制面板（fn__flex-column）最大高度，内部 .protyle-util__scroll 是 flex:1 弹性收缩
  * （min-height:96px 已在顶部定义），配合 mathlive.ts 的居中逻辑保证面板不超出视口。
  * 顶部预留 56px（顶栏 + 边距），底部贴边也不会溢出。
+ * 外层不裁剪标题栏 tooltip；滚动由内部源码区和键盘区分别管理。
  * 移动端面板是全屏（protyle-util--mobile），不适用。
  */
 .protyle-util.math-keyboard-panel-active:not(.protyle-util--mobile) > .fn__flex-column {
     max-height: calc(100vh - 56px);
-    overflow: hidden;
+    overflow: visible;
 }
 
 .math-keyboard-container .ML__keyboard.is-visible > .MLK__backdrop {
@@ -117,6 +118,19 @@ html[data-theme-mode="dark"] .math-keyboard-field {
 .math-keyboard-container .MLK__toolbar .left > div {
     font-family: inherit !important;
     font-style: normal !important;
+}
+
+.math-keyboard-container .MLK__toolbar > div > div.disabled svg {
+    color: var(--b3-theme-on-surface);
+    opacity: 1;
+}
+
+.math-keyboard-container .MLK__backdrop,
+.math-keyboard-container .MLK__layer,
+.math-keyboard-container .MLK__keycap,
+.math-keyboard-container .action,
+.math-keyboard-container .shift {
+    transition: none !important;
 }
 
 /* MathLive 键盘主题变量映射到思源主题 */
@@ -136,8 +150,15 @@ html[data-theme-mode="dark"] .math-keyboard-field {
     --keycap-background-active: var(--b3-theme-primary, #3b82f6);
     --keycap-text-active: var(--b3-theme-on-primary, #fff);
     --keyboard-toolbar-background: var(--b3-theme-background-light);
+    --keyboard-toolbar-background-hover: var(--b3-theme-primary-lightest, rgba(53, 117, 240, .12));
     --keyboard-toolbar-text: var(--b3-theme-on-background);
     --keyboard-toolbar-text-active: var(--b3-theme-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .math-keyboard-container .MLK__toolbar > div > div:not(.disabled):not(.selected):not(.is-pressed):not(.is-active):hover {
+        color: var(--b3-theme-primary);
+    }
 }
 
 html[data-theme-mode="dark"] .ML__keyboard {
@@ -403,7 +424,8 @@ html[data-theme-mode="dark"] .ML__keyboard {
     min-height: 0;
 }
 
-.math-keyboard-mobile-sheet[data-mk-input-mode="math"] .editor-tool-sheet__content {
+.math-keyboard-mobile-sheet[data-mk-input-mode="math"] .editor-tool-sheet__content,
+.math-keyboard-mobile-sheet[data-mk-input-mode="ocr"] .editor-tool-sheet__content {
     flex: 1 1 auto;
     overflow: hidden;
 }
@@ -415,7 +437,7 @@ html[data-theme-mode="dark"] .ML__keyboard {
 
 .math-keyboard-mobile-switch {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     flex: 0 0 auto;
     padding: 3px;
@@ -447,7 +469,8 @@ html[data-theme-mode="dark"] .ML__keyboard {
 
 .math-keyboard-mobile-source[hidden],
 .math-keyboard-mobile-field[hidden],
-.math-keyboard-mobile-keyboard[hidden] {
+.math-keyboard-mobile-keyboard[hidden],
+.math-keyboard-mobile-ocr[hidden] {
     display: none !important;
 }
 
@@ -541,4 +564,134 @@ html[data-theme-mode="dark"] .ML__keyboard {
     .math-keyboard-mobile-field {
         min-height: 44px;
     }
+}
+
+
+/* Texo 公式识别：图片仅用于当次识别，不保留历史。 */
+.math-ocr {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 24px;
+}
+
+.math-ocr-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 128px;
+    padding: 16px;
+    box-sizing: border-box;
+    border: 1px dashed var(--b3-border-color, #b8c2cc);
+    border-radius: var(--b3-border-radius);
+    background: var(--b3-theme-background);
+    text-align: center;
+    cursor: pointer;
+}
+
+.math-ocr-dropzone--active {
+    border-color: var(--b3-theme-primary);
+}
+
+.math-ocr-dropzone:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: 2px;
+}
+
+.math-ocr-upload-icon {
+    width: 28px;
+    height: 28px;
+    color: var(--b3-theme-on-surface-light);
+}
+
+.math-ocr-upload-title {
+    color: var(--b3-theme-on-background);
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.math-ocr-dropzone--busy {
+    opacity: .72;
+}
+
+.math-ocr-hint {
+    color: var(--b3-theme-on-surface-light);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.math-ocr-image {
+    display: block;
+    max-width: 100%;
+    max-height: 220px;
+    object-fit: contain;
+}
+
+.math-ocr-image[hidden] {
+    display: none;
+}
+
+.math-ocr-status {
+    min-height: 20px;
+    color: var(--b3-theme-on-surface);
+    line-height: 1.5;
+}
+
+.math-ocr-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+@media (max-width: 520px) {
+    .math-ocr {
+        padding: 12px 16px;
+    }
+
+    .math-ocr-dropzone {
+        min-height: 112px;
+    }
+
+    .math-ocr-actions {
+        flex-wrap: wrap;
+    }
+}
+
+
+.math-ocr-entry {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.math-ocr-inline {
+    max-height: 52vh;
+    overflow: auto;
+    box-sizing: border-box;
+    background: transparent;
+}
+
+.math-ocr-inline .math-ocr {
+    gap: 8px;
+    padding: 8px 12px;
+}
+
+.math-ocr-inline .math-ocr-dropzone {
+    min-height: 76px;
+    padding: 10px;
+}
+
+.math-ocr-inline .math-ocr-hint {
+    line-height: 1.4;
+}
+
+.math-ocr-inline .math-ocr-image {
+    max-height: 120px;
+}
+
+.math-ocr-inline .math-ocr-actions {
+    flex-wrap: wrap;
 }

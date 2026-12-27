@@ -1,6 +1,6 @@
 {
   "name": "siyuan-plugin-math-keyboard",
-  "version": "1.1.0",
+  "version": "1.2.0-beta.1",
   "type": "module",
   "private": true,
   "description": "SiYuan plugin: visual math input with a customized MathLive virtual keyboard",
@@ -9,6 +9,8 @@
     "build": "cross-env NODE_ENV=production vite build"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "image-js": "^1.7.1",
     "mathlive": "^0.111.4"
   },
   "devDependencies": {

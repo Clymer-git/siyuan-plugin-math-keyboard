@@ -11,11 +11,18 @@ export interface MobileKeyboardLabels {
     tabs: string[];
     math: string;
     system: string;
+    ocr: string;
     clipboard: string;
     menu: string;
 }
 
-type InputMode = "math" | "system";
+type InputMode = "math" | "ocr" | "system";
+type MobileOcrLauncher = (
+    container: HTMLElement,
+    onRecognized: (latex: string) => void,
+    onInsert: (latex: string) => void,
+    onClose: () => void
+) => () => void;
 
 type ActiveSession = {
     sheet: HTMLElement;
@@ -27,10 +34,12 @@ let labels: MobileKeyboardLabels = {
     tabs: ["123", "Symbols", "ABC", "αβγ", "结构"],
     math: "Math keyboard",
     system: "System keyboard",
+    ocr: "Formula OCR",
     clipboard: "Paste from clipboard",
     menu: "Math menu",
 };
 let activeSession: ActiveSession | null = null;
+let ocrLauncher: MobileOcrLauncher | null = null;
 let mobileSessionSeq = 0;
 let sheetObserver: MutationObserver | null = null;
 let scanFrame = 0;
@@ -112,7 +121,7 @@ function activateSheet(sheet: HTMLElement): boolean {
     const switcher = document.createElement("div");
     switcher.className = "math-keyboard-mobile-switch";
     switcher.setAttribute("role", "group");
-    switcher.setAttribute("aria-label", labels.math + " / " + labels.system);
+    switcher.setAttribute("aria-label", labels.math + " / " + labels.ocr + " / " + labels.system);
 
     const mathButton = document.createElement("button");
     mathButton.type = "button";
@@ -120,12 +129,18 @@ function activateSheet(sheet: HTMLElement): boolean {
     mathButton.textContent = labels.math;
     mathButton.setAttribute("aria-label", labels.math);
 
+    const ocrButton = document.createElement("button");
+    ocrButton.type = "button";
+    ocrButton.className = "math-keyboard-mobile-switch__button";
+    ocrButton.textContent = labels.ocr;
+    ocrButton.setAttribute("aria-label", labels.ocr);
+
     const systemButton = document.createElement("button");
     systemButton.type = "button";
     systemButton.className = "math-keyboard-mobile-switch__button";
     systemButton.textContent = labels.system;
     systemButton.setAttribute("aria-label", labels.system);
-    switcher.append(mathButton, systemButton);
+    switcher.append(mathButton, ocrButton, systemButton);
 
     const mathField = new MathfieldElement();
     mathField.className = "math-keyboard-field math-keyboard-mobile-field";
@@ -156,6 +171,15 @@ function activateSheet(sheet: HTMLElement): boolean {
     menuButton.setAttribute("aria-label", labels.menu);
     accessoryBar.append(clipboardButton, menuButton);
     keyboardContainer.append(keyboardHost, accessoryBar);
+
+    let ocrContainer: HTMLElement | null = null;
+    let ocrDispose: (() => void) | null = null;
+    const closeOcrPanel = () => {
+        ocrDispose?.();
+        ocrDispose = null;
+        ocrContainer?.remove();
+        ocrContainer = null;
+    };
 
     const focusState = () => " s=" + sessionId +
         " host=" + (document.activeElement === mathField ? 1 : 0) +
@@ -242,13 +266,19 @@ function activateSheet(sheet: HTMLElement): boolean {
     const updateModeUi = () => {
         sheet.dataset.mkInputMode = mode;
         const mathActive = mode === "math";
+        const ocrActive = mode === "ocr";
         mathButton.classList.toggle("math-keyboard-mobile-switch__button--active", mathActive);
-        systemButton.classList.toggle("math-keyboard-mobile-switch__button--active", !mathActive);
+        ocrButton.classList.toggle("math-keyboard-mobile-switch__button--active", ocrActive);
+        systemButton.classList.toggle("math-keyboard-mobile-switch__button--active", mode === "system");
         mathButton.setAttribute("aria-pressed", String(mathActive));
-        systemButton.setAttribute("aria-pressed", String(!mathActive));
-        mathField.hidden = !mathActive;
+        ocrButton.setAttribute("aria-pressed", String(ocrActive));
+        systemButton.setAttribute("aria-pressed", String(mode === "system"));
+        mathField.hidden = mode === "system";
         keyboardContainer.hidden = !mathActive;
-        textarea.hidden = mathActive;
+        textarea.hidden = mode !== "system";
+        if (ocrContainer) {
+            ocrContainer.hidden = !ocrActive;
+        }
     };
 
     const restoreWebViewFocus = () => {
@@ -283,6 +313,7 @@ function activateSheet(sheet: HTMLElement): boolean {
         if (!sessionActive) {
             return;
         }
+        closeOcrPanel();
         mode = "math";
         try {
             mathField.setValue(textarea.value, { suppressChangeNotifications: true } as any);
@@ -303,10 +334,42 @@ function activateSheet(sheet: HTMLElement): boolean {
         emitDiag("mode=math" + focusState());
     };
 
+    const showOcrMode = () => {
+        if (!sessionActive || !ocrLauncher) {
+            return;
+        }
+        closeOcrPanel();
+        mode = "ocr";
+        keyboard?.hide();
+        mathField.blur();
+        textarea.readOnly = true;
+        textarea.setAttribute("inputmode", "none");
+        hideSystemKeyboard();
+        updateModeUi();
+        ocrContainer = document.createElement("div");
+        ocrContainer.className = "math-keyboard-container math-ocr-inline math-keyboard-mobile-ocr";
+        dialogBody.append(ocrContainer);
+        const applyLatex = (latex: string) => {
+            mathField.setValue(latex);
+            onMathInput();
+        };
+        ocrDispose = ocrLauncher(
+            ocrContainer,
+            applyLatex,
+            latex => {
+                applyLatex(latex);
+                showMathMode();
+            },
+            showMathMode
+        );
+        emitDiag("mode=ocr" + focusState());
+    };
+
     const showSystemMode = () => {
         if (!sessionActive) {
             return;
         }
+        closeOcrPanel();
         mode = "system";
         keyboard?.hide();
         mathField.blur();
@@ -431,6 +494,7 @@ function activateSheet(sheet: HTMLElement): boolean {
     });
 
     mathButton.addEventListener("click", showMathMode);
+    ocrButton.addEventListener("click", showOcrMode);
     systemButton.addEventListener("click", showSystemMode);
 
     const cleanup = () => {
@@ -438,6 +502,7 @@ function activateSheet(sheet: HTMLElement): boolean {
             return;
         }
         sessionActive = false;
+        closeOcrPanel();
         timers.forEach(timer => window.clearTimeout(timer));
         timers.clear();
         labelObserver.disconnect();
@@ -506,8 +571,12 @@ function scheduleScan() {
     scanFrame = requestAnimationFrame(scanSheets);
 }
 
-export function initMobileMathKeyboard(nextLabels: MobileKeyboardLabels) {
+export function initMobileMathKeyboard(
+    nextLabels: MobileKeyboardLabels,
+    launchOcr?: MobileOcrLauncher
+) {
     labels = nextLabels;
+    ocrLauncher = launchOcr || null;
     if (initialized) {
         return;
     }
@@ -532,4 +601,5 @@ export function disposeMobileMathKeyboard() {
     sheetObserver?.disconnect();
     sheetObserver = null;
     disposeActiveSession();
+    ocrLauncher = null;
 }

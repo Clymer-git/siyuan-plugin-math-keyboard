@@ -192,7 +192,6 @@ export function openSettingsDialog(
     const diagnosticsInput = el.querySelector(
         '[data-key="diagnosticsEnabled"]'
     ) as HTMLInputElement | null;
-
     const syncControls = () => {
         const current = getSettings();
         if (manualInput) {
