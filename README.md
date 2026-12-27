@@ -8,12 +8,13 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 ## What's new
 
-**1.2.0-beta.33** · 2026-12-28
+**1.2.0** · 2026-12-28 (since 1.1.0)
 
-- Improved: the Formula OCR entry icon now matches the keyboard toggle icon in size and style.
-- Improved: recognition results offer a "Clear current formula" action, with clear feedback when inserting a formula block or clearing the current formula.
-- Fixed: mobile formula sheet observer now waits for DOM readiness before starting and removes its listener on unload.
-- Improved: added desktop and mobile screenshots plus an explicit install / update notice.
+- New: local formula recognition. Choose, drop, or paste an image with Ctrl+V; copy the LaTeX, write it into the current formula, clear the current formula, or insert it as a formula block. Images are used only for the current recognition.
+- New: bundled the Texo recognition model and inference runtime so recognition runs entirely on this device, with no Python, external service, or runtime download.
+- New: the mobile formula sheet header now offers "Math keyboard / Formula OCR / System keyboard" tabs; after installing an update, the plugin prompts you to restart SiYuan if an older formula component is still active.
+- Improved: unified the desktop edit toolbar to undo, redo, and paste, aligned the OCR entry icon with the keyboard toggle, unified Chinese and English wording, and fully reverted global patches and keyboard layouts on unload.
+- Fixed: the mobile formula sheet observer now waits for DOM readiness before starting and removes its listener on unload.
 
 📖 [Full changelog (CHANGELOG_en.md)](https://github.com/Clymer-git/siyuan-plugin-math-keyboard/blob/main/CHANGELOG_en.md)
 
@@ -42,7 +43,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 ## Compatibility
 
 - SiYuan 3.9.0 or later
-- Current beta: `1.2.0-beta.33`
+- Current version: `1.2.0`
 
 ## Formula OCR
 

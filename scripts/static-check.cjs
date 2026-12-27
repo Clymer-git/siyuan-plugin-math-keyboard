@@ -26,8 +26,8 @@ const ocrSrc = fs.readFileSync(path.join(root, "src", "ocr.ts"), "utf8");
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.0-beta.33", plugin.version === "1.2.0-beta.33"],
-    ["diag 版本为 1.2.0-beta.33", /DIAG_VERSION = "1\.2\.0-beta\.33"/.test(diag)],
+    ["plugin.json 版本为 1.2.0", plugin.version === "1.2.0"],
+    ["diag 版本为 1.2.0", /DIAG_VERSION = "1\.2\.0"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
     ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],

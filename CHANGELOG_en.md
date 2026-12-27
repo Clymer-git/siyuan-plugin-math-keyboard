@@ -2,26 +2,18 @@
 
 Chinese version: [CHANGELOG.md](CHANGELOG.md)
 
-## 1.2.0-beta.33 · 2026-12-28
+## 1.2.0 · 2026-12-28
 
-- Improved: the Formula OCR entry icon now matches the keyboard toggle icon in size and style.
-- Improved: recognition results offer a "Clear current formula" action, with clear feedback when inserting a formula block or clearing the current formula.
-- Fixed: mobile formula sheet observer now waits for DOM readiness before starting and removes its listener on unload.
-- Improved: added desktop and mobile screenshots plus an explicit install / update notice, and surfaced the latest changes at the top of the README.
-
-## 1.2.0-beta.26 · 2026-12-27
-
+- New: local formula recognition. On desktop, an OCR entry sits next to the keyboard toggle inside the formula editor; on mobile, the formula sheet header now offers "Math keyboard / Formula OCR / System keyboard" tabs. Choose, drop, or paste an image with Ctrl+V to convert it to LaTeX automatically.
+- New: recognition results can be copied as LaTeX, written into the current formula for further editing, cleared from the current formula, or inserted as a new formula block. Images are used only for the current recognition and released when replaced, completed, rejected, or closed, with no image or history storage.
+- New: bundled the Texo recognition model and inference runtime so recognition runs entirely on this device in a Web Worker, with no Python, external service, or runtime download.
 - New: when an older formula component is still active after installing an update, the plugin now tells you to restart SiYuan instead of silently doing nothing.
-- Improved: unloading the plugin now fully reverts every global patch (textarea select, formula block pointerdown, block menu, IME guard) and the global keyboard layouts, and removes leftover formula containers so reloads no longer stack old and new instances.
-- Improved: the component self-check is now read-only and no longer writes a runtime mark file, while keeping the restart prompt.
-
-## 1.2.0-beta.25 · 2026-12-27
-
-- New: local formula recognition. On desktop, an OCR entry sits next to the keyboard toggle inside the formula editor; on mobile, switch between "Math keyboard / Formula OCR / System keyboard". Choose, drop, or paste an image with Ctrl+V to convert it to LaTeX automatically.
-- New: recognition results can be copied as LaTeX, written into the current formula for further editing, or inserted as a new formula block. Images are used only for the current recognition and released when replaced, completed, rejected, or closed, with no image or history storage.
-- Improved: bundled the Texo recognition model and inference runtime so recognition runs entirely on this device, with no Python, external service, or runtime download.
+- Improved: the OCR entry icon now matches the keyboard toggle icon in size and style; added desktop and mobile screenshots plus an explicit install / update notice.
 - Improved: unified the desktop edit toolbar to undo, redo, and paste, reduced redraw flicker, and allowed reopening the keyboard by tapping the formula block or keyboard panel.
-- Improved: unified Chinese and English UI wording so OCR entries and error messages follow the active language.
+- Improved: unified Chinese and English UI wording so OCR entries, toolbar hints and error messages follow the active language.
+- Improved: unloading the plugin now fully reverts every global patch and keyboard layout, and removes leftover formula containers so reloads no longer stack old and new instances.
+- Improved: clarified the AGPL-3.0 licensing boundary of the bundled recognition model, with its full license text included in the package.
+- Fixed: the mobile formula sheet observer now waits for DOM readiness before starting and removes its listener on unload.
 
 ## 1.1.0 · 2026-12-14
 
