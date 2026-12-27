@@ -160,8 +160,8 @@ const checks = [
     ["中英文 OCR 文案键完整且无硬编码英文 tooltip", ["ocrTitle", "ocrUndo", "ocrRedo", "ocrPaste", "ocrEntryLabel", "ocrNoDocument", "ocrUnsupported", "ocrImagePixels"].every(k => i18nZh[k] && i18nEn[k]) && !src.includes('data-tooltip="Undo"') && !src.includes('aria-label="公式识别 / Formula OCR"')],
     ["内置模型 AGPL-3.0 许可随包并已说明", modelLicense.includes("GNU AFFERO GENERAL PUBLIC LICENSE") && licenseText.includes("AGPL-3.0") && readme.includes("AGPL-3.0") && readmeZh.includes("AGPL-3.0")],
     ["OCR 资源路径按插件目录推导", fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes("location?.pathname") && !fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes('const PLUGIN_ROOT = "/plugins/siyuan-plugin-math-keyboard"')],
-    ["验证用运行标记写入 onload", index.includes("writeRuntimeMark(this)") && fs.existsSync(path.join(root, "src", "runtime-mark.ts"))],
-    ["更新后需重启有明确提示", index.includes("mark?.stale") && index.includes("updateRestartTip") && !!i18nZh.updateRestartTip && !!i18nEn.updateRestartTip],
+    ["更新后需重启有明确提示", index.includes("hasStaleFormulaComponent()") && index.includes("updateRestartTip") && !!i18nZh.updateRestartTip && !!i18nEn.updateRestartTip],
+    ["自检只读且不写任何文件", !index.includes("saveData") && !fs.existsSync(path.join(root, "src", "runtime-mark.ts")) && fs.existsSync(path.join(root, "src", "component-check.ts"))],
     ["全局补丁成对登记并可在卸载时撤销", src.includes("function registerGlobalPatch") && src.includes("disposeGlobalPatches();") && src.includes("HTMLTextAreaElement.prototype.select === patchedSelect") && src.includes("guardAbort?.()")],
     ["卸载时还原键盘布局并清理残留容器", src.includes("vkLayoutsBackup") && src.includes('.math-keyboard-container, .math-ocr-inline')],
 ];

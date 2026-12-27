@@ -20,7 +20,7 @@ import {
 import type { PluginSettings } from "./settings";
 import { installDiagnostics, uninstallDiagnostics } from "./diag";
 import { disposeOcrDialogs, mountOcrPanel } from "./ocr";
-import { writeRuntimeMark } from "./runtime-mark";
+import { hasStaleFormulaComponent } from "./component-check";
 
 /**
  * 顶栏 ∑ 使用固定 SVG 轮廓，不依赖设备字体。
@@ -36,9 +36,8 @@ export default class MathKeyboardPlugin extends Plugin {
     async onload() {
         this.unloaded = false;
         const i = this.i18n;
-        // 记录本次实际被执行的构建版本；若页面上仍是旧版公式组件，明确提示需重启。
-        const mark = writeRuntimeMark(this);
-        if (mark?.stale) {
+        // 只读自检：覆盖安装后若页面上仍是旧版公式组件，明确提示需重启。
+        if (hasStaleFormulaComponent()) {
             try {
                 showMessage(
                     (i as any).updateRestartTip ||
