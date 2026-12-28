@@ -8,11 +8,11 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 ## What's new
 
-**1.2.0** · 2026-12-28
+**1.2.1** · 2026-12-29
 
-- New: local formula recognition. On desktop, tap the recognition icon next to the keyboard toggle inside the formula editor; on mobile, choose "Formula OCR" at the top of the formula sheet. Choose, drop, or paste a formula screenshot to convert it to LaTeX automatically. The recognized LaTeX fills the current formula; copy it, return to the keyboard for further editing, or clear the current formula. Recognition runs entirely on this device with no internet connection or extra setup, and images are released right after use with no history saved.
-- Improved: unified Chinese and English UI wording so button hints and error messages follow the active language. Disabling the plugin now cleans up more thoroughly so re-enabling it is more reliable.
-- Improved: after installing an update, if an older formula component is still active, the plugin clearly tells you to restart SiYuan.
+- New: rendered preview / source view switching in the mobile formula sheet. Each time the sheet opens it starts in rendered preview; switch to source view to edit directly with the system keyboard, and switching back syncs the content automatically. With the system keyboard active, you can also type directly in the rendered preview; the native icon bar moves into the input toolbar and is restored when the sheet closes.
+- New: Advanced OCR settings let you adjust the maximum generated tokens (default 512; raise it when very long formulas are cut off). Recognition can be cancelled at any time and stops automatically on timeout.
+- Improved: images are checked for file type and an 8 MB size limit before recognition, and empty results are no longer written into the formula. Desktop menus and the recognition entry now close on a second click.
 
 📖 [Full changelog (CHANGELOG_en.md)](https://github.com/Clymer-git/siyuan-plugin-math-keyboard/blob/main/CHANGELOG_en.md)
 

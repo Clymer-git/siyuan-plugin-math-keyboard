@@ -168,10 +168,10 @@ const checks = [
     ["公式弹窗走原生关闭按钮", src.includes('.block__icons button[data-type="close"]') && src.includes("closeButton.click()") && src.includes('"panel-close "')],
     ["关面板前先冲刷公式内容", src.includes('flushPending("block-menu")') && src.includes('"session-close"') && /flushPending\("block-menu"\);[\s\S]{0,220}?emitDiag\(\s*"mk:gutter-kb",\s*"session-close"/.test(src)],
     ["先执行会话钩子再关闭面板", /hook\.run\(reason\);[\s\S]{0,400}?closeMathPanelForBlockMenu\(reason\);/.test(src)],
-    /* 更新日志规范：中英文各一份、已发布正式版置顶、README 展示最新变化并链接完整日志。 */
-    ["中英文更新日志均包含已发布正式版 1.2.0", changelog.includes("## 1.2.0 ·") && changelogEn.includes("## 1.2.0 ·")],
-    ["README 顶部展示最新正式版更新记录并链接日志", readmeZh.includes("**1.2.0** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**1.2.0** ·") && readme.includes("CHANGELOG_en.md")],
-    ["更新日志按版本倒序", changelog.indexOf("## 1.2.0 ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## 1.2.0 ·") < changelogEn.indexOf("## 1.0.0 ·")],
+    /* 更新日志规范：中英文各一份、当前版本置顶、README 展示最新变化并链接完整日志。 */
+    ["中英文更新日志均包含当前版本 1.2.1 及历史版本", changelog.includes("## 1.2.1 ·") && changelogEn.includes("## 1.2.1 ·") && changelog.includes("## 1.2.0 ·") && changelogEn.includes("## 1.2.0 ·")],
+    ["README 顶部展示当前版本更新记录并链接日志", readmeZh.includes("**1.2.1** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**1.2.1** ·") && readme.includes("CHANGELOG_en.md")],
+    ["更新日志按版本倒序", changelog.indexOf("## 1.2.1 ·") < changelog.indexOf("## 1.2.0 ·") && changelog.indexOf("## 1.2.0 ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## 1.2.1 ·") < changelogEn.indexOf("## 1.2.0 ·") && changelogEn.indexOf("## 1.2.0 ·") < changelogEn.indexOf("## 1.0.0 ·")],
     /* 1.2.0：本地公式识别、双语文案与第三方许可说明。 */
     ["OCR 模块齐备且图片当次释放", ocr.includes("URL.revokeObjectURL(imageUrl)") && ocr.includes("data-mk-ocr-dropzone") && fs.existsSync(path.join(root, "src", "ocr-utils.ts"))],
     ["OCR 模型与运行库随包提供", fs.existsSync(path.join(root, "models", "texo", "onnx", "encoder_model.onnx")) && fs.existsSync(path.join(root, "models", "texo", "onnx", "decoder_model_merged.onnx")) && fs.existsSync(path.join(root, "models", "texo", "tokenizer.json"))],
