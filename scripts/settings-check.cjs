@@ -61,6 +61,10 @@ const drain = async () => {
     assert(legacy.diagnosticsEnabled === false, "旧设置缺省时诊断默认关闭");
     assert(legacy.keyboardPlacement === "bottom", "移动端默认挂载位置保持底部");
     assert(
+        !("mobileInputView" in legacy) && !("mobileInputView" in normalizeSettings({ mobileInputView: "source" }, true)),
+        "旧视图设置值不再被记忆或恢复"
+    );
+    assert(
         normalizeSettings({ diagnosticsEnabled: true }, true).diagnosticsEnabled === true,
         "已保存的诊断开启状态可以恢复"
     );

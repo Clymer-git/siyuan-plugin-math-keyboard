@@ -1,57 +1,14 @@
-import { getActiveEditor, getAllEditor, showMessage } from "siyuan";
+import { showMessage } from "siyuan";
 import type { Plugin } from "siyuan";
 import { disposeLocalOcr, prepareLocalOcr, recognizeLocalOcr, setOcrLocalizer } from "./ocr-local";
 
 export interface OcrPanelOptions {
     onRecognized?: (latex: string) => void;
-    onInsert?: (latex: string) => void | Promise<void>;
     onClose: () => void;
     mobile?: boolean;
 }
 
 const activeCleanups = new Set<() => void>();
-let ocrT: (key: string, fallback: string) => string = (_key, fallback) => fallback;
-
-async function kernelPost(path: string, payload: Record<string, unknown>): Promise<any> {
-    const token = String(window.siyuan?.config?.api?.token || "");
-    const response = await fetch(path, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            ...(token ? {Authorization: `Token ${token}`} : {}),
-        },
-        body: JSON.stringify(payload),
-    });
-    const result = await response.json().catch(() => ({code: -1, msg: `HTTP ${response.status}`}));
-    if (!response.ok || result.code !== 0) {
-        throw new Error(result.msg || `HTTP ${response.status}`);
-    }
-    return result.data;
-}
-
-async function insertFormulaBlock(latex: string, preferredEditor?: any): Promise<void> {
-    const editor = preferredEditor?.protyle?.wysiwyg?.element?.isConnected
-        ? preferredEditor
-        : getActiveEditor() || getAllEditor()[0];
-    if (!editor) {
-        throw new Error(ocrT("ocrNoDocument", "请先打开一个思源文档"));
-    }
-    const rootId = String(editor.protyle?.block?.rootID || "");
-    const blockId = String(editor.protyle?.block?.id || "");
-    if (!rootId) {
-        throw new Error(ocrT("ocrNoCurrentDoc", "无法确定当前文档"));
-    }
-    const payload: Record<string, unknown> = {
-        dataType: "markdown",
-        data: `$$\n${latex}\n$$`,
-    };
-    if (blockId && blockId !== rootId) {
-        payload.previousID = blockId;
-    } else {
-        payload.parentID = rootId;
-    }
-    await kernelPost("/api/block/insertBlock", payload);
-}
 
 function fallbackCopy(value: string): void {
     const textarea = document.createElement("textarea");
@@ -70,9 +27,7 @@ export function mountOcrPanel(
 ): () => void {
     const i = plugin.i18n as any;
     const t = (key: string, fallback: string) => i[key] || fallback;
-    ocrT = t;
     setOcrLocalizer(t);
-    const preferredEditor = getActiveEditor() || getAllEditor()[0];
     const dropTitle = options.mobile
         ? t("ocrMobileDropTitle", "点击上传公式截图")
         : t("ocrDropTitle", "拖入图片，或点击上传");
@@ -87,10 +42,10 @@ export function mountOcrPanel(
     </div>
     <div class="math-ocr-status" data-mk-ocr-status aria-live="polite"></div>
     <div class="math-ocr-actions">
-        <button type="button" class="b3-button b3-button--outline" data-mk-ocr-copy disabled>${t("ocrCopy", "复制 LaTeX")}</button>
+        <button type="button" class="b3-button b3-button--text" data-mk-ocr-copy disabled>${t("ocrCopy", "复制 LaTeX")}</button>
         <span class="fn__flex-1"></span>
         <button type="button" class="b3-button b3-button--cancel" data-mk-ocr-close>${t("ocrBackKeyboard", "返回公式键盘")}</button>
-        <button type="button" class="b3-button b3-button--text" data-mk-ocr-insert disabled>${t(options.onInsert ? "ocrClearCurrent" : "ocrInsert", options.onInsert ? "清除当前公式" : "插入公式块")}</button>
+        <button type="button" class="b3-button b3-button--text" data-mk-ocr-clear disabled>${t("ocrClearCurrent", "清除当前公式")}</button>
     </div>
 </div>`;
 
@@ -102,7 +57,7 @@ export function mountOcrPanel(
     const status = root.querySelector("[data-mk-ocr-status]") as HTMLElement;
     const copyButton = root.querySelector("[data-mk-ocr-copy]") as HTMLButtonElement;
     const closeButton = root.querySelector("[data-mk-ocr-close]") as HTMLButtonElement;
-    const insertButton = root.querySelector("[data-mk-ocr-insert]") as HTMLButtonElement;
+    const clearButton = root.querySelector("[data-mk-ocr-clear]") as HTMLButtonElement;
 
     let resultLatex = "";
     let closed = false;
@@ -125,13 +80,13 @@ export function mountOcrPanel(
         pickButton.disabled = value;
         fileInput.disabled = value;
         copyButton.disabled = value || !resultLatex;
-        insertButton.disabled = value || !resultLatex;
+        clearButton.disabled = value || !resultLatex;
         dropzone.classList.toggle("math-ocr-dropzone--busy", value);
     };
 
     const syncResult = () => {
         copyButton.disabled = busy || !resultLatex;
-        insertButton.disabled = busy || !resultLatex;
+        clearButton.disabled = busy || !resultLatex;
     };
 
     const dispose = () => {
@@ -244,21 +199,15 @@ export function mountOcrPanel(
             status.textContent = t("ocrCopied", "LaTeX 已复制");
         }
     });
-    insertButton.addEventListener("click", async () => {
-        const value = resultLatex;
+    clearButton.addEventListener("click", () => {
+        if (!resultLatex) {
+            return;
+        }
         try {
-            if (options.onInsert) {
-                options.onRecognized?.("");
-                resultLatex = "";
-                await options.onInsert("");
-                showMessage(t("ocrClearedCurrent", "已清除当前公式"));
-            } else {
-                if (!value) {
-                    return;
-                }
-                await insertFormulaBlock(value, preferredEditor);
-                showMessage(t("ocrInserted", "公式块已插入"));
-            }
+            options.onRecognized?.("");
+            resultLatex = "";
+            syncResult();
+            showMessage(t("ocrClearedCurrent", "已清除当前公式"));
             close();
         } catch (error: any) {
             status.textContent = error?.message || String(error);

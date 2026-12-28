@@ -56,7 +56,6 @@ let vkLayoutsBackup: { vk: any; layouts: any } | null = null;
 let ocrLauncher: ((
     container: HTMLElement,
     onRecognized: (latex: string) => void,
-    onInsert: (latex: string) => void,
     onClose: () => void
 ) => () => void) | null = null;
 
@@ -74,7 +73,6 @@ let ocrLauncher: ((
  * 这三条竞态叠加，现场就表现为「有时能收键盘、有时菜单和键盘重叠」。
  */
 let blockMenuSwitchActive = false;
-let blockMenuSwitchAt = 0;
 let blockMenuWasVisible = false;
 let blockMenuNoMenuTimer: any = null;
 let blockMenuCloseTimer: any = null;
@@ -127,7 +125,6 @@ function clearBlockMenuSwitch() {
 function enterBlockMenuSwitch(reason: string): boolean {
     const first = !blockMenuSwitchActive;
     blockMenuSwitchActive = true;
-    blockMenuSwitchAt = Date.now();
     if (first) {
         emitDiag("mk:gutter-kb", "switch " + reason);
     }
@@ -1487,7 +1484,6 @@ export function initMathLive(
     launchOcr?: (
         container: HTMLElement,
         onRecognized: (latex: string) => void,
-        onInsert: (latex: string) => void,
         onClose: () => void
     ) => () => void,
     extraLabels?: { undo?: string; redo?: string; paste?: string; ocr?: string }
@@ -2950,11 +2946,6 @@ function injectEditor(
                 mf.setValue(latex);
                 onMfInput();
                 flushPending("ocr");
-            },
-            () => {
-                onMfInput();
-                flushPending("ocr");
-                closeOcr();
             },
             closeOcr
         );
@@ -4623,7 +4614,6 @@ function injectEditor(
     let retargetLogs = 0;
     let tapFixLogs = 0;
     let sentinelLogs = 0;
-    let retargetAt = 0;
     let sentinelTimer: any = null;
 
     /* MathLive 收起键盘后仍保留 DOM，不能只按节点或容器高度判断。
@@ -4652,7 +4642,6 @@ function injectEditor(
      * 属性名随版本不同（mathfield / _mathfield），两个都试，改不动就算了。
      */
     const retargetKeyboard = (tag: string) => {
-        retargetAt = Date.now();
         let moved = 0;
         try {
             const svk: any = window.mathVirtualKeyboard;

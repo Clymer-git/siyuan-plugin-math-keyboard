@@ -9,6 +9,7 @@ import { mountDiagnosticsPanel, unmountDiagnosticsPanel } from "./diag";
 import { isMobile } from "./utils";
 
 export type KeyboardPlacement = "below-editor" | "bottom";
+export type MobileInputView = "preview" | "source";
 export type SettingChangeKey = keyof PluginSettings;
 export type SettingsChanged = (
     key: SettingChangeKey,

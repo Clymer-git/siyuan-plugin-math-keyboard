@@ -1,7 +1,7 @@
 import { MathfieldElement } from "mathlive";
 import { KEYBOARD_LAYOUTS } from "./keyboard-layouts";
 import { patchKeycapIcons } from "./keyboard-ui";
-import { getSettings } from "./settings";
+import { getSettings, type MobileInputView } from "./settings";
 import { frontEnd } from "./utils";
 
 const FONTS_DIR = "/plugins/siyuan-plugin-math-keyboard/fonts/";
@@ -13,6 +13,8 @@ export interface MobileKeyboardLabels {
     math: string;
     system: string;
     ocr: string;
+    preview: string;
+    source: string;
     clipboard: string;
     menu: string;
 }
@@ -21,7 +23,6 @@ type InputMode = "math" | "ocr" | "system";
 type MobileOcrLauncher = (
     container: HTMLElement,
     onRecognized: (latex: string) => void,
-    onInsert: (latex: string) => void,
     onClose: () => void
 ) => () => void;
 
@@ -36,6 +37,8 @@ let labels: MobileKeyboardLabels = {
     math: "Math keyboard",
     system: "System keyboard",
     ocr: "Formula OCR",
+    preview: "Rendered preview",
+    source: "Source view",
     clipboard: "Paste from clipboard",
     menu: "Math menu",
 };
@@ -106,6 +109,7 @@ function activateSheet(sheet: HTMLElement): boolean {
     const originalInputMode = textarea.getAttribute("inputmode");
     const originalAriaLabel = textarea.getAttribute("aria-label");
     let mode: InputMode = "math";
+    let inputView: MobileInputView = "preview";
     let sessionActive = true;
     const timers = new Set<number>();
 
@@ -121,6 +125,7 @@ function activateSheet(sheet: HTMLElement): boolean {
 
     sheet.classList.add("math-keyboard-mobile-sheet");
     sheet.dataset.mkInputMode = mode;
+    sheet.dataset.mkView = inputView;
     textarea.classList.add("math-keyboard-mobile-source");
 
     const switcher = document.createElement("div");
@@ -146,6 +151,33 @@ function activateSheet(sheet: HTMLElement): boolean {
     systemButton.textContent = labels.system;
     systemButton.setAttribute("aria-label", labels.system);
     switcher.append(mathButton, ocrButton, systemButton);
+
+    const inputToolbar = document.createElement("div");
+    inputToolbar.className = "math-keyboard-mobile-input-toolbar";
+    const nativeIcons = content.querySelector(".block__icons") as HTMLElement | null;
+    const nativeIconsNext = nativeIcons?.nextSibling || null;
+
+    const viewSwitch = document.createElement("div");
+    viewSwitch.className = "math-keyboard-mobile-view-switch";
+    viewSwitch.setAttribute("role", "group");
+    viewSwitch.setAttribute("aria-label", labels.preview + " / " + labels.source);
+
+    const createViewButton = (view: MobileInputView, text: string) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "math-keyboard-mobile-view-option";
+        button.dataset.mkViewOption = view;
+        button.textContent = text;
+        button.setAttribute("aria-label", text);
+        return button;
+    };
+    const previewButton = createViewButton("preview", labels.preview);
+    const sourceButton = createViewButton("source", labels.source);
+    viewSwitch.append(previewButton, sourceButton);
+    inputToolbar.append(viewSwitch);
+    if (nativeIcons) {
+        inputToolbar.prepend(nativeIcons);
+    }
 
     emitDiag("activate before-field");
     const mathField = new MathfieldElement();
@@ -221,21 +253,30 @@ function activateSheet(sheet: HTMLElement): boolean {
     mathField.addEventListener("input", onMathInput);
     textarea.addEventListener("input", onSourceInput);
 
-    const muteInnerInput = () => {
+    const configureInnerInput = () => {
         const inner = mathField.shadowRoot?.querySelector(
             ".ML__keyboard-sink, [part='keyboard-sink'], textarea"
         ) as HTMLElement | null;
-        inner?.setAttribute("inputmode", "none");
-        if (inner instanceof HTMLTextAreaElement) {
-            inner.readOnly = true;
+        const allowSystemInput = mode === "system" && inputView === "preview";
+        if (allowSystemInput) {
+            inner?.removeAttribute("inputmode");
+            if (inner instanceof HTMLTextAreaElement) {
+                inner.readOnly = false;
+            }
+        } else {
+            inner?.setAttribute("inputmode", "none");
+            if (inner instanceof HTMLTextAreaElement) {
+                inner.readOnly = true;
+            }
         }
     };
 
     const focusMathField = () => {
-        if (!sessionActive || mode !== "math") {
+        const allowPreviewFocus = mode === "math" || (mode === "system" && inputView === "preview");
+        if (!sessionActive || inputView !== "preview" || !allowPreviewFocus) {
             return;
         }
-        muteInnerInput();
+        configureInnerInput();
         try {
             mathField.focus();
             const sink = mathField.shadowRoot?.querySelector(
@@ -249,7 +290,7 @@ function activateSheet(sheet: HTMLElement): boolean {
     };
 
     const onMount = () => {
-        muteInnerInput();
+        configureInnerInput();
         patchTabLabels(keyboardContainer);
         focusMathField();
         emitDiag("mount" + focusState());
@@ -258,6 +299,7 @@ function activateSheet(sheet: HTMLElement): boolean {
     mathField.addEventListener("pointerdown", focusMathField);
 
     content.prepend(switcher);
+    switcher.after(inputToolbar);
     textarea.after(mathField);
     dialogBody.append(keyboardContainer);
 
@@ -272,17 +314,37 @@ function activateSheet(sheet: HTMLElement): boolean {
 
     const updateModeUi = () => {
         sheet.dataset.mkInputMode = mode;
+        sheet.dataset.mkView = inputView;
         const mathActive = mode === "math";
         const ocrActive = mode === "ocr";
+        const previewActive = inputView === "preview";
         mathButton.classList.toggle("math-keyboard-mobile-switch__button--active", mathActive);
         ocrButton.classList.toggle("math-keyboard-mobile-switch__button--active", ocrActive);
         systemButton.classList.toggle("math-keyboard-mobile-switch__button--active", mode === "system");
         mathButton.setAttribute("aria-pressed", String(mathActive));
         ocrButton.setAttribute("aria-pressed", String(ocrActive));
         systemButton.setAttribute("aria-pressed", String(mode === "system"));
-        mathField.hidden = mode === "system";
+        previewButton.classList.toggle("math-keyboard-mobile-view-option--active", previewActive);
+        sourceButton.classList.toggle("math-keyboard-mobile-view-option--active", !previewActive);
+        previewButton.setAttribute("aria-pressed", String(previewActive));
+        sourceButton.setAttribute("aria-pressed", String(!previewActive));
+        mathField.hidden = !previewActive;
         keyboardContainer.hidden = !mathActive;
-        textarea.hidden = mode !== "system";
+        textarea.hidden = previewActive;
+        textarea.readOnly = previewActive;
+        if (!previewActive) {
+            textarea.readOnly = false;
+            if (mode === "system") {
+                textarea.removeAttribute("inputmode");
+            } else {
+                textarea.setAttribute("inputmode", "none");
+            }
+        }
+        if (mode === "system" && previewActive) {
+            textarea.readOnly = true;
+            textarea.setAttribute("inputmode", "none");
+        }
+        configureInnerInput();
         if (ocrContainer) {
             ocrContainer.hidden = !ocrActive;
         }
@@ -360,15 +422,7 @@ function activateSheet(sheet: HTMLElement): boolean {
             mathField.setValue(latex);
             onMathInput();
         };
-        ocrDispose = ocrLauncher(
-            ocrContainer,
-            applyLatex,
-            latex => {
-                applyLatex(latex);
-                showMathMode();
-            },
-            showMathMode
-        );
+        ocrDispose = ocrLauncher(ocrContainer, applyLatex, showMathMode);
         emitDiag("mode=ocr" + focusState());
     };
 
@@ -377,24 +431,68 @@ function activateSheet(sheet: HTMLElement): boolean {
             return;
         }
         closeOcrPanel();
+        try {
+            mathField.setValue(textarea.value, { suppressChangeNotifications: true } as any);
+        } catch (error) {
+            emitDiag("system-sync " + String(error));
+        }
         mode = "system";
         keyboard?.hide();
-        mathField.blur();
         updateModeUi();
-        textarea.readOnly = false;
-        textarea.removeAttribute("inputmode");
         const bridge = (window as any).JSAndroid || (window as any).JSHarmony;
         try {
             bridge?.setWebViewFocusable?.(true);
-            textarea.focus({ preventScroll: true });
-            const end = textarea.value.length;
-            textarea.setSelectionRange(end, end);
+            if (inputView === "preview") {
+                focusMathField();
+            } else {
+                mathField.blur();
+                textarea.focus({ preventScroll: true });
+                const end = textarea.value.length;
+                textarea.setSelectionRange(end, end);
+            }
             bridge?.showKeyboard?.();
         } catch (error) {
             emitDiag("ime-show " + String(error));
         }
         emitDiag("mode=system" + focusState());
     };
+
+    const setInputView = (next: MobileInputView) => {
+        if (next === inputView) {
+            return;
+        }
+        if (next === "preview") {
+            try {
+                mathField.setValue(textarea.value, { suppressChangeNotifications: true } as any);
+            } catch (error) {
+                emitDiag("view-sync " + String(error));
+            }
+        } else {
+            textarea.value = mathField.getValue("latex");
+        }
+        inputView = next;
+        updateModeUi();
+        if (mode === "math") {
+            if (keyboard) {
+                keyboard.container = keyboardHost;
+                keyboard.show();
+            }
+            if (inputView === "preview") {
+                focusMathField();
+            }
+        } else if (mode === "system") {
+            showSystemMode();
+        }
+        emitDiag("view=" + inputView);
+    };
+
+    const onSourcePointerdown = () => {
+        if (!sessionActive || inputView !== "source" || mode === "system") {
+            return;
+        }
+        showSystemMode();
+    };
+    textarea.addEventListener("pointerdown", onSourcePointerdown);
 
     let lastNativeFocusAt = 0;
     const executeKeycapDirectly = (keycap: any): boolean => {
@@ -500,6 +598,8 @@ function activateSheet(sheet: HTMLElement): boolean {
         event.stopPropagation();
     });
 
+    previewButton.addEventListener("click", () => setInputView("preview"));
+    sourceButton.addEventListener("click", () => setInputView("source"));
     mathButton.addEventListener("click", showMathMode);
     ocrButton.addEventListener("click", showOcrMode);
     systemButton.addEventListener("click", showSystemMode);
@@ -518,6 +618,7 @@ function activateSheet(sheet: HTMLElement): boolean {
         mathField.removeEventListener("mount", onMount);
         mathField.removeEventListener("pointerdown", focusMathField);
         textarea.removeEventListener("input", onSourceInput);
+        textarea.removeEventListener("pointerdown", onSourcePointerdown);
         restoreTextarea(textarea, originalReadOnly, originalInputMode);
         if (originalAriaLabel === null) {
             textarea.removeAttribute("aria-label");
@@ -528,6 +629,7 @@ function activateSheet(sheet: HTMLElement): boolean {
         textarea.hidden = false;
         sheet.classList.remove("math-keyboard-mobile-sheet");
         delete sheet.dataset.mkInputMode;
+        delete sheet.dataset.mkView;
         if (keyboard) {
             keyboard.hide();
             if (keyboard.container === keyboardHost) {
@@ -535,6 +637,14 @@ function activateSheet(sheet: HTMLElement): boolean {
             }
         }
         switcher.remove();
+        if (nativeIcons && inputToolbar.contains(nativeIcons)) {
+            if (nativeIconsNext?.parentNode === content) {
+                content.insertBefore(nativeIcons, nativeIconsNext);
+            } else {
+                content.insertBefore(nativeIcons, textarea);
+            }
+        }
+        inputToolbar.remove();
         mathField.remove();
         keyboardContainer.remove();
         if (activeSession?.sheet === sheet) {

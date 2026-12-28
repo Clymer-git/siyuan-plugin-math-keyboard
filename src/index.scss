@@ -424,6 +424,54 @@ html[data-theme-mode="dark"] .ML__keyboard {
     min-height: 0;
 }
 
+.math-keyboard-mobile-input-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: 0 0 auto;
+    margin: 4px 0 6px;
+}
+
+.math-keyboard-mobile-input-toolbar > .block__icons {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.math-keyboard-mobile-view-switch {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--b3-border-radius);
+    background: var(--b3-theme-background-light);
+}
+
+.math-keyboard-mobile-view-option {
+    min-height: 28px;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: calc(var(--b3-border-radius) - 2px);
+    color: var(--b3-theme-on-surface);
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.2;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.math-keyboard-mobile-view-option--active {
+    color: var(--b3-theme-on-primary);
+    background: var(--b3-theme-primary);
+}
+
+.math-keyboard-mobile-view-option:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: 1px;
+}
+
 .math-keyboard-mobile-sheet[data-mk-input-mode="math"] .editor-tool-sheet__content,
 .math-keyboard-mobile-sheet[data-mk-input-mode="ocr"] .editor-tool-sheet__content {
     flex: 1 1 auto;
@@ -644,6 +692,7 @@ html[data-theme-mode="dark"] .ML__keyboard {
     align-items: center;
     gap: 8px;
 }
+
 
 @media (max-width: 520px) {
     .math-ocr {

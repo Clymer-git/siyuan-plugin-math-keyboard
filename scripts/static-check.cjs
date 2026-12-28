@@ -8,28 +8,30 @@ const fs = require("fs");
 const path = require("path");
 
 const root = path.resolve(__dirname, "..");
-const src = fs.readFileSync(path.join(root, "src", "mathlive.ts"), "utf8");
-const diag = fs.readFileSync(path.join(root, "src", "diag.ts"), "utf8");
-const settings = fs.readFileSync(path.join(root, "src", "settings.ts"), "utf8");
-const index = fs.readFileSync(path.join(root, "src", "index.ts"), "utf8");
+const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
+const src = read("src/mathlive.ts");
+const diag = read("src/diag.ts");
+const settings = read("src/settings.ts");
+const index = read("src/index.ts");
+const mobile = read("src/mobile.ts");
 const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-const changelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
-const changelogEn = fs.readFileSync(path.join(root, "CHANGELOG_en.md"), "utf8");
-const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
-const readmeZh = fs.readFileSync(path.join(root, "README_zh_CN.md"), "utf8");
-const licenseText = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
-const modelLicense = fs.readFileSync(path.join(root, "models", "texo", "LICENSE"), "utf8");
+const changelog = read("CHANGELOG.md");
+const changelogEn = read("CHANGELOG_en.md");
+const readme = read("README.md");
+const readmeZh = read("README_zh_CN.md");
+const licenseText = read("LICENSE");
+const modelLicense = read("models/texo/LICENSE");
 const i18nZh = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "zh_CN.json"), "utf8"));
 const i18nEn = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "en_US.json"), "utf8"));
-const ocrSrc = fs.readFileSync(path.join(root, "src", "ocr.ts"), "utf8");
+const ocrSrc = read("src/ocr.ts");
 
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.0", plugin.version === "1.2.0"],
-    ["diag 版本为 1.2.0", /DIAG_VERSION = "1\.2\.0"/.test(diag)],
+    ["plugin.json 版本为 1.2.1-beta.4", plugin.version === "1.2.1-beta.4"],
+    ["diag 版本为 1.2.1-beta.4", /DIAG_VERSION = "1\.2\.1-beta\.4"/.test(diag)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
-    ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard({")],
+    ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard(")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],
     ["诊断面板显式挂载且无 DOM 扫描注入", settings.includes("mountDiagnosticsPanel(diagSlot)") && !diag.includes("scanSettings")],
     ["诊断事件使用统一协议表", diag.includes("const DIAG_RELAY_EVENTS") && diag.includes("Object.entries(DIAG_RELAY_EVENTS)")],
@@ -150,14 +152,14 @@ const checks = [
     ["公式弹窗走原生关闭按钮", src.includes('.block__icons button[data-type="close"]') && src.includes("closeButton.click()") && src.includes('"panel-close "')],
     ["关面板前先冲刷公式内容", src.includes('flushPending("block-menu")') && src.includes('"session-close"') && /flushPending\("block-menu"\);[\s\S]{0,220}?emitDiag\(\s*"mk:gutter-kb",\s*"session-close"/.test(src)],
     ["先执行会话钩子再关闭面板", /hook\.run\(reason\);[\s\S]{0,400}?closeMathPanelForBlockMenu\(reason\);/.test(src)],
-    /* 更新日志规范：中英文各一份、当前版本置顶、README 展示最新变化并链接完整日志。 */
-    ["中英文更新日志均包含当前版本", changelog.includes("## " + plugin.version + " ·") && changelogEn.includes("## " + plugin.version + " ·")],
-    ["README 顶部展示当前版本并链接日志", readmeZh.includes("**" + plugin.version + "** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**" + plugin.version + "** ·") && readme.includes("CHANGELOG_en.md")],
-    ["更新日志按版本倒序", changelog.indexOf("## " + plugin.version + " ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## " + plugin.version + " ·") < changelogEn.indexOf("## 1.0.0 ·")],
+    /* 更新日志规范：中英文各一份、已发布正式版置顶、README 展示最新变化并链接完整日志。 */
+    ["中英文更新日志均包含已发布正式版 1.2.0", changelog.includes("## 1.2.0 ·") && changelogEn.includes("## 1.2.0 ·")],
+    ["README 顶部展示最新正式版更新记录并链接日志", readmeZh.includes("**1.2.0** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**1.2.0** ·") && readme.includes("CHANGELOG_en.md")],
+    ["更新日志按版本倒序", changelog.indexOf("## 1.2.0 ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## 1.2.0 ·") < changelogEn.indexOf("## 1.0.0 ·")],
     /* 1.2.0：本地公式识别、双语文案与第三方许可说明。 */
     ["OCR 模块齐备且图片当次释放", ocrSrc.includes("URL.revokeObjectURL(imageUrl)") && ocrSrc.includes("data-mk-ocr-dropzone") && fs.existsSync(path.join(root, "src", "ocr-local.ts")) && fs.existsSync(path.join(root, "src", "ocr-worker.ts")) && fs.existsSync(path.join(root, "src", "ocr-image.ts"))],
     ["OCR 模型与运行库随包提供", fs.existsSync(path.join(root, "models", "texo", "onnx", "encoder_model.onnx")) && fs.existsSync(path.join(root, "models", "texo", "onnx", "decoder_model_merged.onnx")) && fs.existsSync(path.join(root, "models", "texo", "tokenizer.json"))],
-    ["中英文 OCR 文案键完整且无硬编码英文 tooltip", ["ocrTitle", "ocrUndo", "ocrRedo", "ocrPaste", "ocrEntryLabel", "ocrNoDocument", "ocrUnsupported", "ocrImagePixels"].every(k => i18nZh[k] && i18nEn[k]) && !src.includes('data-tooltip="Undo"') && !src.includes('aria-label="公式识别 / Formula OCR"')],
+    ["中英文 OCR 文案键完整且无硬编码英文 tooltip", ["ocrTitle", "ocrUndo", "ocrRedo", "ocrPaste", "ocrEntryLabel", "ocrUnsupported", "ocrImagePixels"].every(k => i18nZh[k] && i18nEn[k]) && !src.includes('data-tooltip="Undo"') && !src.includes('aria-label="公式识别 / Formula OCR"')],
     ["内置模型 AGPL-3.0 许可随包并已说明", modelLicense.includes("GNU AFFERO GENERAL PUBLIC LICENSE") && licenseText.includes("AGPL-3.0") && readme.includes("AGPL-3.0") && readmeZh.includes("AGPL-3.0")],
     ["OCR 资源路径按插件目录推导", fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes("location?.pathname") && !fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes('const PLUGIN_ROOT = "/plugins/siyuan-plugin-math-keyboard"')],
     ["更新后需重启有明确提示", index.includes("hasStaleFormulaComponent()") && index.includes("updateRestartTip") && !!i18nZh.updateRestartTip && !!i18nEn.updateRestartTip],
@@ -169,6 +171,9 @@ const checks = [
     ["清除当前公式文案与行为齐备", !!i18nZh.ocrClearCurrent && !!i18nEn.ocrClearCurrent && !!i18nZh.ocrClearedCurrent && !!i18nEn.ocrClearedCurrent && ocrSrc.includes("ocrClearedCurrent")],
     ["移动端抽屉观察器兼容 DOM 就绪并可注销", fs.readFileSync(path.join(root, "src", "mobile.ts"), "utf8").includes("DOMContentLoaded") && fs.readFileSync(path.join(root, "src", "mobile.ts"), "utf8").includes("startSheetObserver")],
     ["界面预览图齐备且随包复制", ["desktop-keyboard.png", "desktop-ocr.png", "mobile-keyboard.png", "mobile-ocr.png"].every(f => fs.existsSync(path.join(root, "docs", "images", f))) && fs.readFileSync(path.join(root, "vite.config.ts"), "utf8").includes("./docs/images/*") && readme.includes("docs/images/desktop-keyboard.png") && readmeZh.includes("docs/images/desktop-keyboard.png")],
+    /* 1.2.1-beta.4：合并 KimiCode 分支移动端渲染预览 / 源码视图与 OCR 回调简化。 */
+    ["移动端每次默认渲染预览且不持久化视图", mobile.includes('let inputView: MobileInputView = "preview"') && !mobile.includes("persistInputView") && !settings.includes("mobileInputView")],
+    ["OCR 统一由识别回调写入当前公式", ocrSrc.includes("data-mk-ocr-clear") && !ocrSrc.includes("insertFormulaBlock") && !ocrSrc.includes("onInsert")],
 ];
 
 let bad = 0;

@@ -66,22 +66,26 @@ export default class MathKeyboardPlugin extends Plugin {
             i.tabStructures,
         ];
         if (isMobile) {
-            initMobileMathKeyboard({
-                tabs: tabLabels,
-                math: i.mathKeyboardMode || "Math keyboard",
-                system: i.systemKeyboardMode || "System keyboard",
-                ocr: i.ocrTitle || "Formula OCR",
-                clipboard: i.pasteFromClipboard || "Paste from clipboard",
-                menu: i.mathMenu || "Math menu",
-            }, (container, onRecognized, onInsert, onClose) =>
-                mountOcrPanel(this, container, { onRecognized, onInsert, onClose, mobile: true })
+            initMobileMathKeyboard(
+                {
+                    tabs: tabLabels,
+                    math: i.mathKeyboardMode || "Math keyboard",
+                    system: i.systemKeyboardMode || "System keyboard",
+                    ocr: i.ocrTitle || "Formula OCR",
+                    preview: i.mobileInputPreview || "渲染预览",
+                    source: i.mobileInputSource || "源码视图",
+                    clipboard: i.pasteFromClipboard || "Paste from clipboard",
+                    menu: i.mathMenu || "Math menu",
+                },
+                (container, onRecognized, onClose) =>
+                    mountOcrPanel(this, container, { onRecognized, onClose, mobile: true })
             );
             this.eventBus.on("open-noneditableblock", openMobileMathKeyboard);
         } else {
             initMathLive(
                 tabLabels,
-                (container, onRecognized, onInsert, onClose) =>
-                    mountOcrPanel(this, container, { onRecognized, onInsert, onClose }),
+                (container, onRecognized, onClose) =>
+                    mountOcrPanel(this, container, { onRecognized, onClose }),
                 {
                     undo: i.ocrUndo || "Undo",
                     redo: i.ocrRedo || "Redo",
