@@ -1,4 +1,5 @@
 import { Image, readCanvas } from "image-js";
+import { scaledImageDimensions } from "./ocr-utils";
 
 const MEAN = 0.7931;
 const STD = 0.1738;
@@ -78,16 +79,17 @@ function resize(image: Image): Image {
 }
 
 export async function preprocessOcrImage(blob: Blob): Promise<Float32Array> {
-    const bitmap = await createImageBitmap(blob);
+    const bitmap = await createImageBitmap(blob, {imageOrientation: "from-image"});
     try {
-        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const size = scaledImageDimensions(bitmap.width, bitmap.height);
+        const canvas = new OffscreenCanvas(size.width, size.height);
         const context = canvas.getContext("2d");
-        if (!context) {
+        if (!context || !size.width || !size.height) {
             throw new Error("OCR_IMAGE_PIXELS");
         }
         context.fillStyle = "white";
         context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(bitmap, 0, 0);
+        context.drawImage(bitmap, 0, 0, size.width, size.height);
         let image = readCanvas(canvas as unknown as HTMLCanvasElement).grey();
         image = cropMargin(reverseColor(image));
         image = resize(image).grey();

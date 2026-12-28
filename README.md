@@ -41,7 +41,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 ## Compatibility
 
 - SiYuan 3.9.0 or later
-- Current version: `1.2.1-beta.4` (local beta)
+- Current version: `1.2.1-beta.15` (local beta)
 
 ## Formula OCR
 

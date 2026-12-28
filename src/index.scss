@@ -681,6 +681,21 @@ html[data-theme-mode="dark"] .ML__keyboard {
     display: none;
 }
 
+.math-ocr-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.math-ocr-status-row .math-ocr-status {
+    flex: 1 1 auto;
+}
+
+.math-ocr-cancel[hidden] {
+    display: none !important;
+}
+
 .math-ocr-status {
     min-height: 20px;
     color: var(--b3-theme-on-surface);

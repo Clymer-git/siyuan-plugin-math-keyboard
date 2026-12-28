@@ -1,12 +1,17 @@
 {
   "name": "siyuan-plugin-math-keyboard",
-  "version": "1.2.1-beta.4",
+  "version": "1.2.1-beta.15",
   "type": "module",
   "private": true,
   "description": "SiYuan plugin: visual math input with a customized MathLive virtual keyboard",
   "scripts": {
     "dev": "cross-env NODE_ENV=development vite build --watch",
-    "build": "cross-env NODE_ENV=production vite build"
+    "build": "cross-env NODE_ENV=production vite build",
+    "typecheck": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "test:static": "node scripts/static-check.cjs && node scripts/settings-check.cjs",
+    "test": "npm run typecheck && npm run test:static && node --test tests/*.test.mjs",
+    "test:package": "npm run build && node scripts/verify-package.cjs",
+    "test:ui:mobile": "node scripts/verify-mobile-layout.cjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

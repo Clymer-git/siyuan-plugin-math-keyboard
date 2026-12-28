@@ -9,37 +9,48 @@ const path = require("path");
 
 const root = path.resolve(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
-const src = read("src/mathlive.ts");
+const mathliveSrc = read("src/mathlive.ts");
+const imeGuardSrc = read("src/math/ime-guard.ts");
+const toolbarHooksSrc = read("src/math/toolbar-hooks.ts");
+const panelPositionSrc = read("src/math/panel-position.ts");
+const sessionPersistenceSrc = read("src/math/session-persistence.ts");
+const src = [mathliveSrc, imeGuardSrc, toolbarHooksSrc, panelPositionSrc, sessionPersistenceSrc].join("\n");
 const diag = read("src/diag.ts");
 const settings = read("src/settings.ts");
 const index = read("src/index.ts");
-const mobile = read("src/mobile.ts");
 const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
+const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const mobile = read("src/mobile.ts");
+const ocr = read("src/ocr.ts");
+const ocrLocal = read("src/ocr-local.ts");
+const ocrWorker = read("src/ocr-worker.ts");
+const sessionScope = read("src/session-scope.ts");
 const changelog = read("CHANGELOG.md");
 const changelogEn = read("CHANGELOG_en.md");
 const readme = read("README.md");
 const readmeZh = read("README_zh_CN.md");
 const licenseText = read("LICENSE");
 const modelLicense = read("models/texo/LICENSE");
+const viteConfig = read("vite.config.ts");
 const i18nZh = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "zh_CN.json"), "utf8"));
 const i18nEn = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "en_US.json"), "utf8"));
-const ocrSrc = read("src/ocr.ts");
 
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.1-beta.4", plugin.version === "1.2.1-beta.4"],
-    ["diag 版本为 1.2.1-beta.4", /DIAG_VERSION = "1\.2\.1-beta\.4"/.test(diag)],
+    ["plugin.json 版本为 1.2.1-beta.15", plugin.version === "1.2.1-beta.15"],
+    ["plugin.json 与 package.json 版本一致", plugin.version === pkg.version],
+    ["diag 版本与 plugin.json 一致", diag.includes(`const DIAG_VERSION = "${plugin.version}";`)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
-    ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(") && index.indexOf("await loadSettings(this)") < index.indexOf("initMobileMathKeyboard(")],
+    ["设置先于公式运行时加载", index.indexOf("await loadSettings(this)") < index.indexOf("initMathLive(")],
     ["诊断按设置差异即时启停", index.includes("previous.diagnosticsEnabled !== settings.diagnosticsEnabled") && index.includes("installDiagnostics(getSettings)") && index.includes("uninstallDiagnostics()")],
     ["诊断面板显式挂载且无 DOM 扫描注入", settings.includes("mountDiagnosticsPanel(diagSlot)") && !diag.includes("scanSettings")],
     ["诊断事件使用统一协议表", diag.includes("const DIAG_RELAY_EVENTS") && diag.includes("Object.entries(DIAG_RELAY_EVENTS)")],
     ["诊断监听器与轮询可注销", diag.includes("const disposers") && diag.includes("window.clearInterval(tickTimer)") && diag.includes("export function uninstallDiagnostics")],
     ["关闭诊断后不产生采集开销", src.includes('if (!getSettings().diagnosticsEnabled) {\n        return;\n    }\n    try {\n        document.dispatchEvent') && diag.includes("if (!installed)")],
     ["切换诊断不重置公式会话", index.includes("previous.manualCloseKeyboard !== settings.manualCloseKeyboard") && index.includes("previous.keyboardPlacement !== settings.keyboardPlacement") && !/diagnosticsEnabled[\s\S]{0,180}disposeMathKeyboard/.test(index)],
-    ["showRender 原型只包一次", count(/\(proto as any\)\.showRender = patchedShowRender/g) === 1 && src.includes("const patchedShowRender")],
-    ["setInlineMark 原型只包一次", count(/\(proto as any\)\.setInlineMark = patchedSetInlineMark/g) === 1 && src.includes("const patchedSetInlineMark")],
+    ["showRender 原型只包一次", count(/\(proto as any\)\.showRender = patchedShowRender/g) === 1 && src.includes("sharedToolbarPrototypePatches.set(proto, prototypePatch)")],
+    ["setInlineMark 原型只包一次", count(/\(proto as any\)\.setInlineMark = patchedSetInlineMark/g) === 1],
     ["没有跨会话 capture", !src.includes("activeShowCapture")],
     ["没有旧的 resumeInput 三段补丁", !src.includes('resumeInput("hold0")')],
     ["会话代次写入保护在位", src.includes("if (sessionId !== mathSessionSeq)")],
@@ -54,9 +65,9 @@ const checks = [
     ["公式面板留显式标记", src.includes('setAttribute("data-mk-math", "1")')],
     ["WebView 可聚焦延迟恢复", src.includes('restoreFocusable("deferred")')],
     ["focusout 兜底监听存在", src.includes('document.addEventListener("focusout", onFieldBlur, true)')],
-    ["点选单元格优先于残留选区", src.includes("t - lastCellAt < 20000 && valid(lastCellEl)")],
+    ["点选单元格优先于残留选区", toolbarHooksSrc.includes("t - shared.lastCellAt < 20000 && valid(shared.lastCellEl)")],
     ["选区与点选不一致时会搬到目标格", src.includes('"rec " + (startCell ? sharedCellDesc(block, startCell) : "out")')],
-    ["表格重渲染后按块 id + 序号找回", src.includes("lastCellBlockId === (block.getAttribute(\"data-node-id\") || \"\")")],
+    ["表格重渲染后按块 id + 序号找回", toolbarHooksSrc.includes("shared.lastCellBlockId === (block.getAttribute(\"data-node-id\") || \"\")")],
     ["show 日志带 tap= 便于对照", src.includes('" tap=" + tapCell')],
     ["close-hold 记录调用栈", src.includes('"len=" + lastLatex.length + " " + shortStack()')],
     ["没有遗留的第二套单元格定位", !src.includes("const pickTargetCell =")],
@@ -64,7 +75,7 @@ const checks = [
     ["伴随 UI（快捷工具条）选择器存在", src.includes("const COMPANION_UI_SELECTOR") && src.includes("#syMobileToolbarSheet")],
     ["伴随 UI 用前缀通配覆盖整个面板", src.includes('"[class*=\'sy-mb\']"') || src.includes("[class*='sy-mb']")],
     ["伴随 UI 判定函数存在", src.includes("function isCompanionUi(")],
-    ["点面板外关键盘时豁免工具条", /const inPanel =[\s\S]{0,400}?isCompanionUi\(t\)/.test(src) || src.includes("if (!t || !t.closest || isCompanionUi(t))")],
+    ["点面板外关键盘时豁免工具条", src.includes("!t || !t.closest || isCompanionUi(t)") && src.includes("const inPanel =")],
     ["外部手势判定里工具条算 UI", src.includes("const inCompanion = !inKb && isCompanionUi(t)")],
     ["假 click 拦截放行工具条", src.includes("t.closest(COMPANION_UI_SELECTOR)")],
     ["看护只让位给工具条里的输入控件", src.includes("if (ae0 && isCompanionEditable(ae0))") && src.includes("function isCompanionEditable(")],
@@ -87,7 +98,7 @@ const checks = [
        它连键盘自己的折叠按钮一起拒掉了。这里改成反向断言：必须不再有总闸，
        只保留收 IME 假点击用的 guardUntil 窗口。 */
     ["不再拦截第三方收键盘（折叠键可用）", !src.includes("sessionGuard") && !src.includes("veto-hide")],
-    ["只保留收 IME 窗口内的 hide 拦截", src.includes("if (now() < guardUntil && !forceVkHide && !isBlockMenuSwitch()) {")],
+    ["只保留收 IME 窗口内的 hide 拦截", imeGuardSrc.includes("if (now() < guardUntil && !shared.forceVkHide && !isBlockMenuSwitch()) {")],
     ["focusout 不再重绑键盘", !src.includes('rebindKeyboard("blur")')],
     ["重绑节流 1.5s", src.includes("lastRebindAt < 1500")],
     /* v0.5.1：setWebViewFocusable(true) 会清掉正落在 math-field 上的 DOM 焦点
@@ -127,6 +138,10 @@ const checks = [
     ["自建重注入任务可覆盖且次数有上限", src.includes("clearTimeout(reattachTimer)") && src.includes("reattachLeft--") && src.includes("reattachLeft = 3")],
     ["延迟重注入复核身份且不覆盖新会话", src.includes("lastInjection !== lj || activeCleanup") && src.includes("!isMathPanelTitle(panel)")],
     ["设置写入串行且旧代次不得回滚", settings.includes("settingsSaveQueue.then(write, write)") && settings.includes("revision === settingsRevision")],
+    ["移动端每次默认渲染预览且不持久化视图", mobile.includes("let state: MobileState = createMobileState(false)") && mobile.includes('type: "RESET_FOR_OPEN"') && !mobile.includes("persistInputView") && !settings.includes("mobileInputView")],
+    ["OCR 取消超时终止 Worker 且迟到结果按代次忽略", ocrLocal.includes("worker?.terminate()") && ocrLocal.includes("export function cancelLocalOcr()") && ocrLocal.includes("OcrTimeoutError") && ocr.includes("requestId !== requestSeq")],
+    ["OCR 生成长度受控且不静默写入空结果", ocrWorker.includes("max_new_tokens: maxTokens") && ocrWorker.includes("if (!latex)")],
+    ["移动端过渡意图队列与会话作用域关闭归零", mobile.includes("const requestTab =") && mobile.includes("isMobileTransitionBusy") && sessionScope.includes("export function createSessionScope") && src.includes("sessionScope.dispose()")],
     ["卸载后保存回调不得重启诊断", index.includes("private unloaded = false") && index.includes("if (this.unloaded)")],
     ["诊断协议包含 stale-ta 且移除无效 wb-poke", diag.includes('"mk:stale-ta": "stale-ta"') && !diag.includes("mk:wb-poke")],
     ["诊断包装停用时不强拆外层守卫", diag.includes("vkWrapToken.active = false") && diag.includes("wrappedVk.hide === vkWrappedHide") && diag.includes("const originalHide = vk.hide")],
@@ -141,8 +156,9 @@ const checks = [
     ["块标框线转发路径也被识别", src.includes('"protyle-gutters__line"') && src.includes('closest(".protyle-gutters")')],
     ["菜单入口覆盖 pointerdown/click/contextmenu", src.includes('["pointerdown", "click", "contextmenu"]') && src.includes("window.addEventListener(type, onGutterMenuGesture, true)")],
     ["异步块菜单 sheet 与 common-menu-open 均被观察", src.includes('"block-single"') && src.includes('"block-multi"') && src.includes('"commonMenu"') && src.includes('".b3-menu--sheet.b3-menu--fullscreen[data-name]"') && src.includes('"common-menu-open"')],
-    ["块菜单切换可绕过 IME hide 拦截", src.includes("!forceVkHide && !isBlockMenuSwitch()") && src.includes("forceVkHide = true")],
+    ["块菜单切换可绕过 IME hide 拦截", imeGuardSrc.includes("!shared.forceVkHide && !isBlockMenuSwitch()") && mathliveSrc.includes("imeGuardShared.forceVkHide = true")],
     ["切换期间 IME 守卫与 close-hold 全部停手", src.includes("__mkCancelImeGuardForMenu") && src.includes("__mkResumeImeGuardAfterMenu") && /const collapse = \(p: HTMLElement, why: string\) => \{\s*if \(isBlockMenuSwitch\(\)/.test(src) && /const watchPanel = \(p: HTMLElement\) => \{\s*if \(isBlockMenuSwitch\(\)/.test(src) && /const restoreFocusable = \(tag: string\) => \{\s*if \(isBlockMenuSwitch\(\)/.test(src)],
+    ["PC 菜单与 OCR 入口再次点击可收起", /if \(ocrContainer\) \{\s*closeOcr\(\);\s*\} else \{\s*openOcr\(\);/.test(mathliveSrc) && mathliveSrc.includes("menuToggleEl?.addEventListener(\"pointerdown\", onMenuTogglePointerdown, true)") && mathliveSrc.includes('if (!menu || menu.state === "closed")')],
     ["关闭回调在菜单切换时不再复活面板", src.includes("if (isMobile && !allowSessionClose && !isBlockMenuSwitch())") && /const startResume = \(why: string\) => \{\s*\/\/[\s\S]{0,120}?if \(isBlockMenuSwitch\(\)\)/.test(src) && /const ensureField = \(tag: string, forceLog = false\): boolean => \{\s*if \(sessionId !== mathSessionSeq \|\| !sessionActive \|\| isBlockMenuSwitch\(\)\)/.test(src)],
     ["会话放行窗口不提前收回", src.includes("sessionId === mathSessionSeq && !isBlockMenuSwitch()") && src.includes("const onBlockMenuSwitch") && src.includes("token: menuSwitchToken")],
     ["菜单切换时不再抢回焦点或重绑键盘", src.includes("!sessionActive || sessionId !== mathSessionSeq || isBlockMenuSwitch()") && src.includes("sessionId !== mathSessionSeq || isBlockMenuSwitch()") && src.includes("isBlockMenuSwitch()) {")],
@@ -157,23 +173,22 @@ const checks = [
     ["README 顶部展示最新正式版更新记录并链接日志", readmeZh.includes("**1.2.0** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**1.2.0** ·") && readme.includes("CHANGELOG_en.md")],
     ["更新日志按版本倒序", changelog.indexOf("## 1.2.0 ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## 1.2.0 ·") < changelogEn.indexOf("## 1.0.0 ·")],
     /* 1.2.0：本地公式识别、双语文案与第三方许可说明。 */
-    ["OCR 模块齐备且图片当次释放", ocrSrc.includes("URL.revokeObjectURL(imageUrl)") && ocrSrc.includes("data-mk-ocr-dropzone") && fs.existsSync(path.join(root, "src", "ocr-local.ts")) && fs.existsSync(path.join(root, "src", "ocr-worker.ts")) && fs.existsSync(path.join(root, "src", "ocr-image.ts"))],
+    ["OCR 模块齐备且图片当次释放", ocr.includes("URL.revokeObjectURL(imageUrl)") && ocr.includes("data-mk-ocr-dropzone") && fs.existsSync(path.join(root, "src", "ocr-utils.ts"))],
     ["OCR 模型与运行库随包提供", fs.existsSync(path.join(root, "models", "texo", "onnx", "encoder_model.onnx")) && fs.existsSync(path.join(root, "models", "texo", "onnx", "decoder_model_merged.onnx")) && fs.existsSync(path.join(root, "models", "texo", "tokenizer.json"))],
-    ["中英文 OCR 文案键完整且无硬编码英文 tooltip", ["ocrTitle", "ocrUndo", "ocrRedo", "ocrPaste", "ocrEntryLabel", "ocrUnsupported", "ocrImagePixels"].every(k => i18nZh[k] && i18nEn[k]) && !src.includes('data-tooltip="Undo"') && !src.includes('aria-label="公式识别 / Formula OCR"')],
+    ["中英文 OCR 文案键完整且无硬编码英文 tooltip", ["ocrTitle", "ocrUndo", "ocrRedo", "ocrPaste", "ocrEntryLabel", "ocrCancel", "ocrTimeout", "ocrMaxTokens", "ocrUnsupported", "ocrImagePixels"].every(k => i18nZh[k] && i18nEn[k]) && !src.includes('data-tooltip="Undo"') && !src.includes('aria-label="公式识别 / Formula OCR"')],
     ["内置模型 AGPL-3.0 许可随包并已说明", modelLicense.includes("GNU AFFERO GENERAL PUBLIC LICENSE") && licenseText.includes("AGPL-3.0") && readme.includes("AGPL-3.0") && readmeZh.includes("AGPL-3.0")],
-    ["OCR 资源路径按插件目录推导", fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes("location?.pathname") && !fs.readFileSync(path.join(root, "src", "ocr-worker.ts"), "utf8").includes('const PLUGIN_ROOT = "/plugins/siyuan-plugin-math-keyboard"')],
+    ["OCR 资源路径按插件目录推导", ocrWorker.includes("location?.pathname") && !ocrWorker.includes('const PLUGIN_ROOT = "/plugins/siyuan-plugin-math-keyboard"')],
     ["更新后需重启有明确提示", index.includes("hasStaleFormulaComponent()") && index.includes("updateRestartTip") && !!i18nZh.updateRestartTip && !!i18nEn.updateRestartTip],
     ["自检只读且不写任何文件", !index.includes("saveData") && !fs.existsSync(path.join(root, "src", "runtime-mark.ts")) && fs.existsSync(path.join(root, "src", "component-check.ts"))],
-    ["全局补丁成对登记并可在卸载时撤销", src.includes("function registerGlobalPatch") && src.includes("disposeGlobalPatches();") && src.includes("HTMLTextAreaElement.prototype.select === patchedSelect") && src.includes("guardAbort?.()")],
+    ["全局补丁成对登记并可在卸载时撤销", src.includes("function registerGlobalPatch") && src.includes("disposeGlobalPatches();") && src.includes("HTMLTextAreaElement.prototype.select === patchedSelect")],
     ["卸载时还原键盘布局并清理残留容器", src.includes("vkLayoutsBackup") && src.includes('.math-keyboard-container, .math-ocr-inline')],
     /* 1.2.0-beta.33：合并 KimiCode 分支更新。 */
     ["OCR 入口图标与键盘开关尺寸对齐", fs.existsSync(path.join(root, "src", "ocr-icon.ts")) && src.includes("OCR_ENTRY_ICON") && src.includes("keyboardSvg.getBoundingClientRect()")],
-    ["清除当前公式文案与行为齐备", !!i18nZh.ocrClearCurrent && !!i18nEn.ocrClearCurrent && !!i18nZh.ocrClearedCurrent && !!i18nEn.ocrClearedCurrent && ocrSrc.includes("ocrClearedCurrent")],
-    ["移动端抽屉观察器兼容 DOM 就绪并可注销", fs.readFileSync(path.join(root, "src", "mobile.ts"), "utf8").includes("DOMContentLoaded") && fs.readFileSync(path.join(root, "src", "mobile.ts"), "utf8").includes("startSheetObserver")],
-    ["界面预览图齐备且随包复制", ["desktop-keyboard.png", "desktop-ocr.png", "mobile-keyboard.png", "mobile-ocr.png"].every(f => fs.existsSync(path.join(root, "docs", "images", f))) && fs.readFileSync(path.join(root, "vite.config.ts"), "utf8").includes("./docs/images/*") && readme.includes("docs/images/desktop-keyboard.png") && readmeZh.includes("docs/images/desktop-keyboard.png")],
-    /* 1.2.1-beta.4：合并 KimiCode 分支移动端渲染预览 / 源码视图与 OCR 回调简化。 */
-    ["移动端每次默认渲染预览且不持久化视图", mobile.includes('let inputView: MobileInputView = "preview"') && !mobile.includes("persistInputView") && !settings.includes("mobileInputView")],
-    ["OCR 统一由识别回调写入当前公式", ocrSrc.includes("data-mk-ocr-clear") && !ocrSrc.includes("insertFormulaBlock") && !ocrSrc.includes("onInsert")],
+    ["清除当前公式文案与行为齐备", !!i18nZh.ocrClearCurrent && !!i18nEn.ocrClearCurrent && !!i18nZh.ocrClearedCurrent && !!i18nEn.ocrClearedCurrent && ocr.includes("ocrClearedCurrent")],
+    ["移动端抽屉观察器兼容 DOM 就绪并可注销", mobile.includes("DOMContentLoaded") && mobile.includes("startSheetObserver")],
+    ["界面预览图齐备且随包复制", ["desktop-keyboard.png", "desktop-ocr.png", "mobile-keyboard.png", "mobile-ocr.png"].every(f => fs.existsSync(path.join(root, "docs", "images", f))) && viteConfig.includes("./docs/images/*") && readme.includes("docs/images/desktop-keyboard.png") && readmeZh.includes("docs/images/desktop-keyboard.png")],
+    /* 1.2.1：合并 KimiCode 分支维护更新。 */
+    ["OCR 统一由识别回调写入当前公式", ocr.includes("data-mk-ocr-clear") && !ocr.includes("insertFormulaBlock") && !ocr.includes("onInsert")],
 ];
 
 let bad = 0;

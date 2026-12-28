@@ -29,6 +29,9 @@ function localError(error: any): string {
     if (code === "OCR_IMAGE_PIXELS") {
         return messages.ocrImagePixels || "无法读取图片像素";
     }
+    if (code === "OCR_NO_FORMULA") {
+        return messages.ocrNoFormula || "没有识别到有效公式";
+    }
     return code || messages.ocrLocalFailed || "本地公式识别失败";
 }
 
@@ -42,15 +45,22 @@ async function initialize() {
     tokenizer = loadedTokenizer;
 }
 
-async function recognize(blob: Blob): Promise<string> {
+async function recognize(blob: Blob, maxTokens: number): Promise<string> {
     const array = await preprocessOcrImage(blob);
     const tensor = new Tensor("float32", array, [1, 1, 384, 384]);
     const pixelValues = cat([tensor, tensor, tensor], 1);
-    const outputs = await model.generate({inputs: pixelValues});
-    return tokenizer.batch_decode(outputs as Tensor, {skip_special_tokens: true})[0].trim();
+    const outputs = await model.generate({
+        inputs: pixelValues,
+        max_new_tokens: maxTokens,
+    } as Parameters<typeof model.generate>[0]);
+    const latex = tokenizer.batch_decode(outputs as Tensor, {skip_special_tokens: true})[0]?.trim() || "";
+    if (!latex) {
+        throw new Error("OCR_NO_FORMULA");
+    }
+    return latex;
 }
 
-async function handle(data: {type: string; id?: number; blob?: Blob; messages?: Record<string, string>}) {
+async function handle(data: {type: string; id?: number; blob?: Blob; maxTokens?: number; messages?: Record<string, string>}) {
     if (data.type === "init") {
         if (data.messages) {
             messages = data.messages;
@@ -61,7 +71,7 @@ async function handle(data: {type: string; id?: number; blob?: Blob; messages?: 
     }
     if (data.type === "recognize" && data.blob) {
         try {
-            const latex = await recognize(data.blob);
+            const latex = await recognize(data.blob, data.maxTokens || 512);
             self.postMessage({type: "result", id: data.id, latex});
         } catch (error: any) {
             self.postMessage({type: "error", id: data.id, error: localError(error)});

@@ -2,16 +2,65 @@ import { MathfieldElement } from "mathlive";
 import { KEYBOARD_LAYOUTS } from "./keyboard-layouts";
 import { patchKeycapIcons } from "./keyboard-ui";
 import { isMobile } from "./utils";
+import {
+    escDecode,
+    escAttr,
+    MATH_SEL,
+    katexHost,
+    mathNodesIn,
+    resolveOuterProtyle,
+    resolveTransactionHost,
+    buildOldTxnHtml,
+} from "./math/session-persistence";
+import {
+    configurePanelPosition,
+    elDesc,
+    panelUid,
+    panelTitleText,
+    pinDiag,
+    unpinPanel,
+    repositionPanel,
+    startPinWatch,
+    stopPinWatch,
+    scheduleReposition,
+    exemptFromCellEditorFinish,
+    unwrapExempt,
+    preparePanelPinSession,
+    releasePanelPinState,
+    isPinWriting,
+    runPinDriftCheck,
+} from "./math/panel-position";
 import { getSettings } from "./settings";
 import { OCR_ENTRY_ICON } from "./ocr-icon";
+import { createSessionScope } from "./session-scope";
+import { installMobileImeGuard as installMobileImeGuardModule, ImeGuardShared } from "./math/ime-guard";
+import {
+    configureSharedToolbarHooks,
+    resetSharedToolbarHooks,
+    installSharedToolbarHooks as installSharedToolbarHooksModule,
+    hooksState,
+    hookSharedCloseOn,
+    isMathRenderElement,
+    isCompanionUi,
+    isCompanionEditable,
+    sharedCellDesc,
+    COMPANION_UI_SELECTOR,
+    type SharedCloseHandler,
+    type SharedClosePatch,
+} from "./math/toolbar-hooks";
+
+function installSharedToolbarHooks() {
+    installSharedToolbarHooksModule();
+}
+
 
 /**
- * 运行时结构（按代码顺序）：
- * 1. 插件级共享状态与移动端 IME 守卫；
- * 2. MathLive 初始化、共享 toolbar 钩子与表格插入位置；
- * 3. 面板发现、重注入和桌面定位；
- * 4. injectEditor()：单次公式会话，内部依次管理输入同步、焦点恢复、
- *    目标定位、事务回写和清理。
+ * 运行时结构：
+ * - src/math/ime-guard.ts：移动端系统输入法守卫；
+ * - src/math/toolbar-hooks.ts：共享 showRender / setInlineMark / 关闭回调钩子与伴随 UI 判定；
+ * - src/math/panel-position.ts：桌面面板居中钉住、视口夹取与表格富单元格豁免；
+ * - src/math/session-persistence.ts：字段转义、公式宿主查找与事务 oldHTML 构造纯辅助；
+ * - 本文件：MathLive 初始化、面板发现重注入、injectEditor() 单次会话编排与回写策略。
  *
  * 共享钩子只安装一次；会话代次使旧延迟任务失效。调整结构时不得把共享钩子
  * 移回单次会话，也不得把 lite 回写改成普通 Protyle 事务。
@@ -72,13 +121,43 @@ let ocrLauncher: ((
  * fullscreen()` 是异步的，可能晚于 onPreGesture 的 800ms 会话放行窗口。
  * 这三条竞态叠加，现场就表现为「有时能收键盘、有时菜单和键盘重叠」。
  */
+/**
+ * 移动端 IME 守卫入口（实现已拆至 src/math/ime-guard.ts）。
+ * 共享的 hide 放行标记与单元格锚点经 imeGuardShared 传递，卸载时由守卫自身补丁清理。
+ */
+function installMobileImeGuard() {
+    installMobileImeGuardModule({
+        shared: imeGuardShared,
+        registerGlobalPatch,
+        isBlockMenuSwitch,
+        rememberCellIndex,
+        emitDiag,
+        getSettings,
+        companionUiSelector: COMPANION_UI_SELECTOR,
+        reattachCurrentPanel,
+        elDesc,
+    });
+}
+
+const imeGuardShared: ImeGuardShared = {
+    forceVkHide: false,
+    lastCellEl: null,
+    lastCellAt: 0,
+    lastCellRange: null,
+    lastCellRangeAt: 0,
+    lastCellBlockId: "",
+    lastCellIdx: -1,
+};
+/** 公式会话代次：新注入后，旧会话所有延迟回写都必须失效。 */
+let mathSessionSeq = 0;
+/** 全局唯一的目标标记，避免不同会话都使用 data-mk-t="1"。 */
+let mathTargetStampSeq = 0;
 let blockMenuSwitchActive = false;
 let blockMenuWasVisible = false;
 let blockMenuNoMenuTimer: any = null;
 let blockMenuCloseTimer: any = null;
 let blockMenuMaxTimer: any = null;
 /** 块菜单入口触发的 vk.hide() 必须绕过 IME 收起窗口里的 hide 拦截。 */
-let forceVkHide = false;
 
 function isBlockMenuVisible(): boolean {
     const menu =
@@ -208,7 +287,7 @@ function hideMathKeyboardForBlockMenu(reason: string) {
         if (!vk || typeof vk.hide !== "function") {
             return false;
         }
-        forceVkHide = true;
+        imeGuardShared.forceVkHide = true;
         try {
             vk.hide();
             return true;
@@ -216,7 +295,7 @@ function hideMathKeyboardForBlockMenu(reason: string) {
             emitDiag("mk:gutter-kb", "error " + String(e));
             return false;
         } finally {
-            forceVkHide = false;
+            imeGuardShared.forceVkHide = false;
         }
     };
     const ok = hideOnce();
@@ -261,14 +340,8 @@ let ceTimer: any = null;
  * 对策：点单元格 / 选区落进单元格时就记下锚点，`setInlineMark` 之前如果发现
  * range 停在表格容器上，就把它拽回单元格里。见 fixRangeIntoSameCell()。
  */
-let lastCellEl: HTMLElement | null = null;
-let lastCellAt = 0;
-let lastCellRange: Range | null = null;
-let lastCellRangeAt = 0;
 /* 表格被重渲染时 td 会被整体换掉，元素引用失效；同时记下「块 id + 单元格序号」，
  * 以便在同一个表格里把同一个格子找回来（v0.4.4）。 */
-let lastCellBlockId = "";
-let lastCellIdx = -1;
 
 /**
  * 键盘生命周期不变量：
@@ -284,8 +357,8 @@ function rememberCellIndex(cell: HTMLElement) {
         if (!block) {
             return;
         }
-        lastCellBlockId = block.getAttribute("data-node-id") || "";
-        lastCellIdx = Array.prototype.indexOf.call(
+        imeGuardShared.lastCellBlockId = block.getAttribute("data-node-id") || "";
+        imeGuardShared.lastCellIdx = Array.prototype.indexOf.call(
             block.querySelectorAll("td, th"),
             cell
         );
@@ -322,835 +395,7 @@ function temporarilyDisableContentEditable(target: HTMLElement) {
     }, 1000);
 }
 
-/**
- * 移动端 IME 守卫：只处理系统输入法与公式会话的边界，不拥有公式内容。
- *
- * 当前不变量：
- * 1. 公式会话接管输入后，无论 IME 是 resize 型还是 overlay 型都必须退出，
- *    屏幕上只保留公式键盘。resize 型虽然会缩短视口、让两层键盘上下排列，
- *    但仍然是两套输入界面同时占据屏幕，不能再以「没有覆盖」为由跳过。
- * 2. bridge.hideKeyboard() 可能触发思源 closeSubElement 并清除 WebView 焦点。
- *    调用前必须布置面板保护窗口；关闭回调由 close-hold 拦截，IME 离开后再恢复
- *    WebView focusable 与 math-field / Shadow DOM 深度焦点，空公式不得被误删。
- * 3. IME 出现/消失两个边沿都要布置短暂保护，拦截 WebView 补发的假 click，
- *   但不能拦截块菜单、快捷工具条或公式键盘的真实操作。
- * 4. 面板 DOM 是复用单例；隐藏不等于移除。面板仍在而注入内容丢失时，
- *   通过 reattachCurrentPanel() 有上限地恢复，不让旧会话无限重生。
- * 5. 块菜单是明确的任务切换。切换生效期间所有 IME 边沿保护、面板复活、
- *    焦点与键盘恢复一律停手；vk.hide() 也绕过 hide 拦截窗口。
- */
-function installMobileImeGuard() {
-    if (!isMobile) {
-        return;
-    }
-    const w = window as any;
-    const bridge: any = w.JSAndroid || w.JSHarmony;
-    if (!bridge || typeof bridge.hideKeyboard !== "function") {
-        return;
-    }
-    if (w.__mkImeGuardV3) {
-        return;
-    }
-    w.__mkImeGuardV3 = true;
 
-    /* 卸载可逆：本函数注册的所有监听统一挂在一个 AbortController 上，
-     * 插件卸载时 abort() 一次性撤销，避免重载后新旧守卫叠加。 */
-    let guardAbort: (() => void) | null = null;
-    let guardSignal: AbortSignal | undefined;
-    if (typeof AbortController !== "undefined") {
-        const controller = new AbortController();
-        guardSignal = controller.signal;
-        guardAbort = () => controller.abort();
-    }
-    const guardOpts = (capture: boolean): AddEventListenerOptions => {
-        const opts: AddEventListenerOptions = { capture };
-        if (guardSignal) {
-            opts.signal = guardSignal;
-        }
-        return opts;
-    };
-    /** 被本守卫包装过 hide() 的全局键盘对象，卸载时还原。 */
-    let guardedVk: any = null;
-
-    /** 最近一次点中表格单元格（含 .table__cell-editor）的时间戳 */
-    let lastTableTouchAt = 0;
-    /** 本次面板会话里已经收起过几次（上限 2，防止抖动循环） */
-    let execCount = 0;
-    /** 上一次真正执行的时间，用于去抖 */
-    let lastExecAt = 0;
-    /** 面板会话监视器（60ms）：同时看「输入法出现」与「输入法消失」两个边沿 */
-    let panelTimer: any = null;
-    /** 上一拍输入法是否在场（用于识别边沿） */
-    let sawIme = false;
-    /** 本次面板打开的时刻 */
-    let openedAt = 0;
-    /** 最近一次收起输入法的时刻（用来区分输入法是 guard 收的还是用户收的） */
-    let collapsedAt = 0;
-    /** 原生 hideKeyboard 曾把 WebView 设为不可聚焦；IME 真正离开前保持待恢复状态。 */
-    let focusableRestorePending = false;
-    /** 自愈次数上限（面板还在、注入内容被拆掉时重新注入） */
-    let reattachLeft = 3;
-    /** 收起窗口的截止时间；窗口内屏蔽 hide() 噪声 */
-    let guardUntil = 0;
-    /** 假 click 拦截窗口：IME 收起后 WebView 会补发一次 click，落点不在面板内 */
-    let blockUntil = 0;
-    /** 面板复活窗口：比 guardUntil 长，覆盖"隐藏→复活→再隐藏"的多次抖动 */
-    let resurrectUntil = 0;
-    let panelClassObserver: MutationObserver | null = null;
-    let panelRef: HTMLElement | null = null;
-    let resurrectLeft = 0;
-
-    const now = () => Date.now();
-
-    const kbBarVisible = () => {
-        const el = document.getElementById("keyboardToolbar");
-        if (!el || el.classList.contains("fn__none")) {
-            return false;
-        }
-        const r = el.getBoundingClientRect();
-        return r.height > 2 && r.bottom > 0;
-    };
-
-    const kbVisible = () =>
-        !!document.querySelector(
-            ".math-keyboard-container .ML__keyboard.is-visible"
-        );
-
-    const dbg = (act: string, extra?: string) => {
-        if (!getSettings().diagnosticsEnabled) {
-            return;
-        }
-        // 直接进入可选诊断通道，不再维护 window.__mkImeLog 隐式全局缓存。
-        emitDiag(
-            "mk:ime",
-            act + (extra ? " " + extra : "") +
-            " bar=" + (kbBarVisible() ? 1 : 0) +
-            " kb=" + (kbVisible() ? 1 : 0)
-        );
-    };
-
-    const findPanel = () =>
-        document.querySelector(".protyle-util .math-keyboard-panel") as
-            | HTMLElement
-            | null;
-
-    const utilOf = (p: HTMLElement) =>
-        p.closest(".protyle-util") as HTMLElement | null;
-
-    const panelOpen = (p: HTMLElement | null) => {
-        if (!p || !p.isConnected) {
-            return false;
-        }
-        const util = utilOf(p);
-        if (!util) {
-            return false;
-        }
-        if (util.classList.contains("fn__none")) {
-            return false;
-        }
-        try {
-            return getComputedStyle(util).display !== "none";
-        } catch (e) {
-            return true;
-        }
-    };
-
-    /** 表格场景：面板出现前 15s 内点过表格单元格 */
-    const inTableScene = () =>
-        lastTableTouchAt > 0 && now() - lastTableTouchAt < 15000;
-
-    /** 无输入法时的视口高度（历史最大值，作为「输入法把视口顶矮」的基准） */
-    let baseH = 0;
-    /** 与 baseH 同一次测量到的视口宽度，用于识别横竖屏切换 */
-    let baseW = 0;
-    const vpH = () => {
-        try {
-            return Math.round(
-                (w.visualViewport && w.visualViewport.height) ||
-                    w.innerHeight ||
-                    0
-            );
-        } catch (e) {
-            return 0;
-        }
-    };
-    const vpW = () => {
-        try {
-            return Math.round(
-                (w.visualViewport && w.visualViewport.width) ||
-                    w.innerWidth ||
-                    0
-            );
-        } catch (e) {
-            return 0;
-        }
-    };
-    /**
-     * 校准基准高度。只在面板关闭、键盘不可见时调用。
-     * 注意横竖屏切换后旧基准失效（812 的竖屏基准会让横屏恒判"被顶矮"），
-     * 所以方向一变就重置，而不是继续取最大值。
-     */
-    const calibrate = () => {
-        const h = vpH();
-        if (h <= 0) {
-            return;
-        }
-        const wd = vpW();
-        if (baseH > 0 && wd > h !== baseW > baseH) {
-            baseH = h;
-            baseW = wd;
-            return;
-        }
-        if (h > baseH) {
-            baseH = h;
-            baseW = wd;
-        }
-    };
-    calibrate();
-    /** 视口是否被输入法顶矮 —— 本机实测：IME 弹出时 812 → 473，收起回 812 */
-    const vpShrunk = (refH?: number) => {
-        const b = refH && refH > 0 ? refH : baseH;
-        const h = vpH();
-        return b > 0 && h > 0 && h < b - 80;
-    };
-
-    /**
-     * 输入法是否真的在场。
-     *
-     * v0.1.9 的日志给了硬证据：
-     *   IME 在   → h=473（bar 稍后变 1）
-     *   IME 不在 → h=812 / bar=0
-     * 而旧判据里的「刚点过单元格 3s 内」会把「输入法早就不在了」也判成在场：
-     * 日志里 +18454 点了单元格、+20679 才开面板（2.2s），于是面板明明没有层叠，
-     * 也被强行收了一次键盘 —— 白白把 WebView 踢出焦点链（见 restoreFocusable 注释）。
-     */
-    const imePresent = (refH?: number) => kbBarVisible() || vpShrunk(refH);
-
-    /**
-     * 输入法是否**盖在**公式键盘上面（overlay 型）。
-     *
-     * v0.2.9：这是「要不要收键盘」的唯一判据，也是整条回写链路的生死线。
-     *
-     *   resize 型（本机 Android 15 实测）：输入法弹出时 innerHeight 812 → 473。
-     *     `.math-keyboard-container--bottom` 是 `position:fixed; bottom:0`，
-     *     视口一矮它就自动贴到输入法上沿，不需要任何人帮忙。
-     *     此时去收键盘 = 白送一条 closeSubElement → 空公式被 outerHTML 换成 <wbr>。
-     *
-     *   overlay 型：视口不变，输入法浮在内容之上，会直接盖住公式键盘 → 必须收。
-     *
-     * 用 `!vpShrunk()` 而不是「看有没有工具栏」来判：日志里出现过
-     * `bar 1 | h=812`（输入法已走、工具栏还没收的过渡帧），拿工具栏判会误收。
-     */
-    const imeOverlaysKeyboard = (refH?: number) =>
-        imePresent(refH) && !vpShrunk(refH);
-
-    /**
-     * 收起输入法后把 WebView 的「可聚焦」还回去。
-     *
-     * JSAndroid.hideKeyboard() 内部除了收键盘，还会
-     * setWebViewFocusable(false) → setFocusable(false) + clearFocus()（Utils.java:167-173）。
-     * WebView 被踢出焦点链之后，math-field 即使拿到 DOM 焦点也收不到输入 ——
-     * 这正是 v0.1.9 日志里「公式键盘留住了，但点键完全没反应」的直接原因。
-     *
-     * 恢复前必须先 blur 掉活动元素：Utils.setWebViewFocusable(true) 会 requestFocus()，
-     * 若此刻 DOM 里还有可编辑元素在焦点上，输入法会被立刻请回来（v0.1.6 的坑）。
-     */
-    const restoreFocusable = (tag: string) => {
-        if (isBlockMenuSwitch()) {
-            return;
-        }
-        if (imePresent()) {
-            // 不能就此放弃：某些 ROM 的 keyboardToolbar / 视口恢复晚于 1200ms，
-            // 等 watcher 的 ime-gone 边沿还必须再补一次，否则 DOM focus 也收不到按键。
-            focusableRestorePending = true;
-            dbg("focusable-pending", tag);
-            return;
-        }
-        const ae = document.activeElement as HTMLElement | null;
-        // 公式面板/虚拟键盘上的焦点不要去动：那里已经过了「不唤起 IME」的处理
-        // （inner textarea 只读 + inputmode=none），blur 掉只会把输入打断。
-        const inPanel = !!(ae && ae.closest &&
-            ae.closest(".protyle-util, .math-keyboard-container"));
-        try {
-            if (ae && ae !== document.body && ae !== document.documentElement && !inPanel) {
-                ae.blur();
-            }
-        } catch (e) {
-            // ignore
-        }
-        try {
-            if (typeof bridge.setWebViewFocusable === "function") {
-                bridge.setWebViewFocusable(true);
-                focusableRestorePending = false;
-                dbg("focusable", tag);
-            } else {
-                return;
-            }
-        } catch (e) {
-            return;
-        }
-        /* v0.5.1：`setWebViewFocusable(true)` 内部是 requestFocus() + setFocusable(true)，
-         * 它会把 WebView 的焦点链整体重置一次 —— **正落在 math-field 上的 DOM 焦点会被
-         * 顺手清掉**。现场日志（v0.5.0）：
-         *
-         *     +45501 close-hold len=0
-         *     +45502 g:focusable hold      ← 我们自己调的
-         *     +45503 fo math-field rel=-   ← 1ms 后焦点没了，之后怎么 focus 都回不来
-         *     +45505 input-restore blur0 act=body
-         *
-         * 而「关掉键盘再打开」之所以有效，本质就是重新走了一遍这里 + 之后重新 focus。
-         * 所以：进来时焦点在面板里，出去时必须还是它。丢了就当场补回来（含 blur 复位）。 */
-        const needsDeepFocus = !!(ae && ae.tagName === "MATH-FIELD");
-        const focusRestored = () => {
-            if (!ae || document.activeElement !== ae) return false;
-            /* math-field 的宿主焦点只是外壳；Shadow DOM 内也要有接收元素，
-             * 否则虚拟键盘仍没有派收目标。 */
-            return !needsDeepFocus || !!ae.shadowRoot?.activeElement;
-        };
-        if (inPanel && ae && !focusRestored()) {
-            let ok = false;
-            const deepTarget = () => {
-                if (!needsDeepFocus) return ae;
-                return (ae.shadowRoot?.querySelector(
-                    ".ML__keyboard-sink, [part='keyboard-sink'], textarea"
-                ) as HTMLElement | null) || ae;
-            };
-            try {
-                deepTarget().focus({ preventScroll: true });
-                ok = focusRestored();
-                if (!ok) {
-                    /* MathLive 的字段在 focus 状态没复位时会「假接受」——先 blur 再 focus。 */
-                    try { ae.blur(); } catch (e) { /* ignore */ }
-                    deepTarget().focus({ preventScroll: true });
-                    ok = focusRestored();
-                }
-            } catch (e) {
-                // ignore
-            }
-            if (!ok) {
-                /* 补不回来就把标记立起来，让 watcher 下一拍（60ms）再试，
-                 * 而不是把这半死的状态留给后面每一次按键。 */
-                focusableRestorePending = true;
-            }
-            dbg("focusable-back", (ok ? "ok" : "fail") + " " + tag);
-        }
-    };
-    /* close-hold 的恢复窗口也要用同一条「确认输入法已离开再还焦点」的规则，
-     * 但它在另一个闭包里 —— 用 window 上的钩子暴露一个入口，避免复制一份判据。 */
-    w.__mkRestoreFocusable = restoreFocusable;
-
-    const restore = (p: HTMLElement, tag: string) => {
-        if (isBlockMenuSwitch() || !panelOpen(p)) {
-            return;
-        }
-        const mf = p.querySelector("math-field") as any;
-        if (mf && (document.activeElement !== mf || !mf.shadowRoot?.activeElement)) {
-            try {
-                const sink = mf.shadowRoot?.querySelector(
-                    ".ML__keyboard-sink, [part='keyboard-sink'], textarea"
-                );
-                (sink || mf).focus({ preventScroll: true });
-                dbg("refocus", tag + " deep=" + (mf.shadowRoot?.activeElement ? 1 : 0));
-            } catch (e) {
-                // ignore
-            }
-        }
-        if (!kbVisible()) {
-            try {
-                w.mathVirtualKeyboard?.show();
-                dbg("rekeyboard", tag);
-            } catch (e) {
-                // ignore
-            }
-        }
-    };
-
-    // 1) 记录「单元格/表格」点击（capture，尽可能早）
-    //
-    // ⚠️ v0.2.4 起这里不再只认 td/th。
-    // 3.8.9 的表格富单元格编辑器（.table__cell-editor）在移动端会被搬到
-    // document.body 上（tableCellRichEditor.ts:275-279），它的 protyle-wysiwyg
-    // 里渲染的行级公式**不再有 td 祖先** —— 实测日志里 `pd edit span.katex-base`
-    // 就是这么来的（zone 从 cell 掉成了 edit），于是 table 场景判成 0、
-    // guard 全程不出手，系统输入法就一直压在公式键盘上面。
-    // 现在把「单元格编辑器 / 单元格 / 表格块」都算进去。
-    document.addEventListener(
-        "pointerdown",
-        (e) => {
-            const t = e.target as HTMLElement | null;
-            if (!t || !t.closest) {
-                return;
-            }
-            const cell = t.closest(
-                "td, th, .table__cell, .table__cell-editor"
-            );
-            const inTable =
-                cell ||
-                t.closest(".table__container") ||
-                t.closest('[data-type="NodeTable"]');
-            if (inTable && t.closest(".protyle")) {
-                if (!lastTableTouchAt) {
-                    dbg("cell-scene", elDesc(inTable as Element));
-                }
-                lastTableTouchAt = now();
-            }
-            // v0.4.1：记下用户真正点中的单元格。下面 setInlineMark 前会用到它，
-            // 把停在 <table> 上的 range 拽回单元格，否则行级公式会被插到表格外面。
-            const realCell = t.closest("td, th") as HTMLElement | null;
-            if (realCell) {
-                lastCellEl = realCell;
-                lastCellAt = Date.now();
-                rememberCellIndex(realCell);
-            }
-        },
-        guardOpts(true)
-    );
-
-    // 1.5) 记录「落在单元格内的折叠选区」（v0.4.1）
-    //
-    // pointerdown 只告诉我们「点了哪个单元格」，不知道点在单元格里的哪个位置。
-    // 用户点完单元格后 selection 会更新，这里把那一刻的 range 拷一份 —— 它就是
-    // 行级公式应该插进去的精确位置。锚点落在 <table> 时不记（那种情况交给
-    // lastCellEl 的「单元格末尾」兜底）。
-    document.addEventListener("selectionchange", () => {
-        try {
-            const sel = document.getSelection();
-            if (!sel || !sel.rangeCount) {
-                return;
-            }
-            const r = sel.getRangeAt(0);
-            if (!r.collapsed) {
-                return;
-            }
-            const sc = r.startContainer;
-            const el = sc.nodeType === 1 ? (sc as Element) : sc.parentElement;
-            if (!el || !el.closest) {
-                return;
-            }
-            const cell = el.closest("td, th") as HTMLElement | null;
-            if (!cell || !cell.isConnected) {
-                return;
-            }
-            lastCellRange = r.cloneRange();
-            lastCellRangeAt = Date.now();
-            // 注意：这里**不**覆盖 lastCellEl / lastCellAt —— 点选单元格才是用户
-            // 的显式意图，选区更新（可能是思源回填的旧 range）不能把它顶掉。
-            rememberCellIndex(cell);
-        } catch (e) {
-            // ignore
-        }
-    }, guardOpts(false));
-
-    // 2) 掐掉 IME 收起时 WebView 补发的「假 click」——这是真正的凶手。
-    //    思源 mobile/index.ts:136-138 有一个全局冒泡监听：
-    //        if (document.contains(event.target) && !hasClosestByClassName(event.target, "protyle-util")) {
-    //            hideAllElements(["util"]);
-    //        }
-    //    只要 click 落点不在 .protyle-util 内，整个公式面板就被 hideAllElements 隐藏，
-    //    紧接着插件的 hideObserver 判定"面板已关闭" → cleanup() 把 math-field 与键盘
-    //    DOM 一并删除。此后再 show() 也没用，面板已经空了 —— 这就是"收系统输入法的
-    //    同时公式键盘也一起没了、怎么都打不开"的完整链路（v0.1.7 实测日志已复现）。
-    //    IME 收起的一瞬间 WebView 会补发一次 touch/click，落点恰好不在面板内。
-    //    在 window 捕获阶段拦住它：stopPropagation 之后，window 冒泡阶段的全局监听
-    //    就收不到了。面板内（含底部模式下挂在 body 上的键盘）的真实点击一律放行。
-    const onBlockClick = (e: Event) => {
-        // 块菜单切换期间放行真实点击，否则 window 捕获会先于 gutter 的 click
-        // 把菜单入口 stopImmediatePropagation 掉。
-        if (isBlockMenuSwitch()) {
-            return;
-        }
-        if (now() > blockUntil) {
-            return;
-        }
-        const t = e.target as Element | null;
-        if (
-            t && t.closest &&
-            (t.closest(".protyle-util") ||
-                t.closest(".math-keyboard-container") ||
-                // 思源自己的浮层（菜单 / 对话框 / 底部工具条）一律放行：
-                // 收起输入法后用户很可能马上就去点它们，误拦会显得"点不动"
-                t.closest(".b3-menu") ||
-                t.closest(".b3-dialog") ||
-                t.closest(".mobile-bottom-bar") ||
-                // 块标与框线按钮同样放行：它们是真实的菜单入口。
-                t.closest(".protyle-gutters") ||
-                // v0.4.6：快捷工具条同样放行，否则收起 IME 后第一下点按钮会被
-                // stopImmediatePropagation 吃掉，表现成「点了没反应」。
-                t.closest(COMPANION_UI_SELECTOR) ||
-                t.closest(".layout__dock"))
-        ) {
-            return;
-        }
-        try {
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-        } catch (err) {
-            // ignore
-        }
-        dbg("block-click", elDesc(t));
-    };
-    window.addEventListener("click", onBlockClick, guardOpts(true));
-
-    // 3) 屏蔽收起窗口内的 vk.hide() 噪声。
-    //    IME 收起会让 WebView 补发一次 touch/click，落到 document 上时
-    //    injectEditor 里"点面板外收起键盘"那套逻辑会把公式键盘 hide 掉 ——
-    //    这正是 v0.1.6 里"收键盘的同时公式键盘也没了"的直接原因。
-    const ensureHideGuard = () => {
-        const vk = w.mathVirtualKeyboard;
-        if (!vk || typeof vk.hide !== "function" || vk.__mkHideGuarded) {
-            return;
-        }
-        const rawHide = vk.hide;
-        vk.hide = function (...args: any[]) {
-            // 块菜单是用户明确要离开公式输入，不能让 IME 假点击窗口把 hide 拒掉。
-            if (now() < guardUntil && !forceVkHide && !isBlockMenuSwitch()) {
-                dbg("block-hide");
-                return;
-            }
-            /* v0.5.0：这里**只**保留上面那 1~2s 的「收 IME 假点击」窗口。
-             * v0.4.8 曾在这里按会话状态拦截所有 hide，连键盘自己的折叠按钮
-             * 都被拒；现已删除 —— 用户主动收键盘必须立刻生效。 */
-            return rawHide.apply(this, args);
-        };
-        vk.__mkHideGuarded = true;
-        vk.__mkRawHide = rawHide;
-        guardedVk = vk;
-    };
-    // 设置阶段不一定能拿到 mathVirtualKeyboard（MathLive 可能晚一拍初始化），
-    // 所以 collapse() 里还会再补一次，避免整段守卫静默失效。
-    ensureHideGuard();
-
-    /**
-     * 打开「保护窗口」。输入法收起的瞬间 WebView 会补发一次 touch/click，
-     * 落点不在 .protyle-util 内 → 思源全局 click 会 hideAllElements(["util"])。
-     * 这里同时布三道防线：
-     *   blockUntil      期间拦掉面板/键盘之外的 click（就是那个假 click）
-     *   resurrectUntil  期间面板被瞬时 fn__none 就撤掉（最多 3 次）
-     *   guardUntil      期间屏蔽 vk.hide()（点键盘外收起键盘那段逻辑）
-     * 三条都是「取较晚者」，多次调用只会延长，不会互相截断。
-     */
-    const armWindows = (
-        p: HTMLElement,
-        tag: string,
-        blockMs: number,
-        resurrectMs: number
-    ) => {
-        if (isBlockMenuSwitch()) {
-            return;
-        }
-        blockUntil = Math.max(blockUntil, now() + blockMs);
-        resurrectUntil = Math.max(resurrectUntil, now() + resurrectMs);
-        resurrectLeft = Math.max(resurrectLeft, 3);
-        ensureHideGuard();
-        if (panelClassObserver) {
-            panelClassObserver.disconnect();
-            panelClassObserver = null;
-        }
-        const util = utilOf(p);
-        if (!util) {
-            return;
-        }
-        panelClassObserver = new MutationObserver(() => {
-            if (now() > resurrectUntil || resurrectLeft <= 0) {
-                return;
-            }
-            if (!util.classList.contains("fn__none")) {
-                return;
-            }
-            resurrectLeft--;
-            util.classList.remove("fn__none");
-            dbg("undo-hide", tag + ":" + String(resurrectLeft));
-        });
-        panelClassObserver.observe(util, {
-            attributes: true,
-            attributeFilter: ["class"],
-        });
-    };
-
-    const collapse = (p: HTMLElement, why: string) => {
-        if (isBlockMenuSwitch() || !panelOpen(p)) {
-            return;
-        }
-        // v0.2.0：判据只认「输入法真的在场」的硬证据（工具条可见 / 视口被顶矮）。
-        // 旧的「3s 内点过单元格」会被误判，代价是白收一次键盘 + WebView 失焦。
-        if (!imePresent()) {
-            dbg("skip-no-ime", why);
-            return;
-        }
-        // ⚠️ v0.6.2：resize 型输入法也必须收起。
-        //
-        // v0.2.9 曾因 `hideKeyboardToolbar(); activeElement.blur()` 会触发
-        // hideElements(["util"]) → closeSubElement → 空公式被换成 <wbr>，
-        // 在这里对 resize 型直接 return。结果是系统 IME 与公式键盘上下同屏：
-        // v0.6.1 现场（Android 15 / SiYuan 3.8.9）在新建公式块后连续出现
-        // `skip-ime-resize open`，h=473 保持 2.7~4.2s，直到用户手动收 IME。
-        // autofocus 的 DOM blur 不能让这台设备上的系统 IME 退出，跳过并不等于安全。
-        //
-        // 现在已有完整的会话保护：下方 armWindows 先守住面板与 vk.hide；
-        // 原生关闭回调由 close-hold 接管（不执行空值删除分支），startResume
-        // 维持公式面板；IME 真正离开后 restoreFocusable 再还 WebView 与深度焦点。
-        // 因此无论视口是否缩短，都走同一条受保护的收起链路。
-        if (execCount >= 2 || now() - lastExecAt < 2500) {
-            return;
-        }
-        execCount++;
-        lastExecAt = now();
-        collapsedAt = now();
-        dbg(
-            "collapse",
-            why + (inTableScene() ? " cell=1" : " cell=0") +
-            " type=" + (imeOverlaysKeyboard() ? "overlay" : "resize")
-        );
-
-        guardUntil = now() + 900;
-        // 实测：假 click 在收起后 ~330ms 才到，取 800ms 余量；
-        // 复活窗口要盖住"隐藏 → 复活 → 再隐藏"的多轮抖动（实测第二轮在 +330ms）
-        armWindows(p, "collapse", 800, 1500);
-
-        try {
-            w.hideKeyboardToolbar?.();
-        } catch (e) {
-            // ignore
-        }
-        try {
-            focusableRestorePending = true;
-            bridge.hideKeyboard();
-        } catch (e) {
-            // ignore
-        }
-
-        // 不复活 WebView 焦点（那会把输入法直接叫回来），
-        // 只把 math-field 的 DOM 焦点与键盘状态补回去。
-        setTimeout(() => restore(p, "200"), 200);
-        setTimeout(() => restore(p, "700"), 700);
-        setTimeout(() => restore(p, "1400"), 1400);
-        // 输入法确认走干净之后，再把 WebView 的可聚焦还回去，否则键盘按不动。
-        setTimeout(() => restoreFocusable("300"), 300);
-        setTimeout(() => restoreFocusable("1200"), 1200);
-        setTimeout(() => restore(p, "1900"), 1900);
-    };
-
-    /**
-     * 面板会话监视（60ms）。
-     *
-     * 两个迁移边沿，各自对应一个真实故障：
-     *   1. 输入法**出现**（面板打开时就在，或 130ms 后才弹）→ 立刻 collapse。
-     *   2. 输入法**消失**（无论谁收的：guard 收的、用户手动收的、思源自己收的）
-     *      → WebView 会补发假 click → 必须在同一时刻把保护窗口打开。
-     *
-     * v0.2.2 只在 collapse() 里布防，于是「用户自己收输入法」这条路径完全没有保护：
-     * 日志 +12808 用户收了输入法，+13189 面板就被 fn__none 掉并 cleanup —— 刚好 380ms。
-     * 现在两个边沿都布防，面板不会再被假 click 顺手关掉。
-     */
-    const watchPanel = (p: HTMLElement) => {
-        if (isBlockMenuSwitch()) {
-            return;
-        }
-        clearInterval(panelTimer);
-        panelTimer = null;
-        const openRef = Math.max(vpH(), baseH);
-        sawIme = imePresent(openRef);
-        openedAt = now();
-        if (sawIme) {
-            // 面板一打开输入法就在（表格里点行级公式就是这种）
-            collapse(p, "open");
-            // collapse 对 resize 型同样会收起并布防。这里保留一次幂等布防，
-            // 覆盖 collapse 因去抖未执行、但 IME 随后退场并补发假 click 的情况。
-            if (!imeOverlaysKeyboard(openRef)) {
-                armWindows(p, "open-guard", 700, 1600);
-            }
-        }
-        panelTimer = setInterval(() => {
-            if (isBlockMenuSwitch()) {
-                return;
-            }
-            const cur = findPanel();
-            if (!cur) {
-                // 注入内容没了（cleanup 拆掉了）→ 停表；check() 会重置 panelRef，
-                // 下次注入时重新启动。
-                clearInterval(panelTimer);
-                panelTimer = null;
-                return;
-            }
-            // ⚠️ 面板被瞬时 fn__none 时**不能停表**：假 click 关面板 → 复活窗口再撤掉
-            // fn__none，这中间注入内容是一直在的。停表就等于"面板复活了但守卫已下班"。
-            if (!panelOpen(cur)) {
-                return;
-            }
-            const ime = imePresent(openRef);
-            if (ime && !sawIme) {
-                sawIme = true;
-                dbg("ime-appear");
-                // 只在开箱期（6s）自动收：之后用户自己点开文档输入法就该留着
-                if (now() - openedAt < 6000) {
-                    collapse(cur, "early");
-                    if (!imeOverlaysKeyboard(openRef)) {
-                        armWindows(cur, "early-guard", 700, 1600);
-                    }
-                }
-            } else if (!ime && sawIme) {
-                sawIme = false;
-                dbg("ime-gone", collapsedAt && now() - collapsedAt < 2000 ? "by-guard" : "by-user");
-                armWindows(
-                    cur,
-                    "ime-gone",
-                    700,
-                    1600
-                );
-                // 原生桥收 IME 后，WebView focusable 的恢复可能因前两次探测时
-                // IME 尚在而被跳过。现在已确认 IME 离开，必须补上原生恢复，
-                // 再把 DOM 焦点交回 math-field；只 mf.focus() 无法替代这一步。
-                if (focusableRestorePending) {
-                    restoreFocusable("ime-gone");
-                    setTimeout(() => restore(cur, "ime-gone"), 0);
-                }
-            }
-            /* v0.4.4：输入法早就走了（边沿已过），但「待恢复 WebView 焦点」是后来
-             * 才置位的（例如 close-hold 那一刻 IME 还在）。没有这条兜底，待恢复标记
-             * 会永远挂着，此后 DOM 焦点拿到了也收不到按键 —— 现场正是「面板恢复、
-             * 点键全无反应」。这里每拍补一次，成功即清除标记。 */
-            if (!ime && focusableRestorePending) {
-                restoreFocusable("deferred");
-            }
-        }, 60);
-    };
-
-    const check = () => {
-        if (isBlockMenuSwitch()) {
-            return;
-        }
-        const p = findPanel();
-        if (!p) {
-            // ⚠️ 必须清掉 panelRef：面板是单例复用的，注入内容被 cleanup 拆掉后
-            // findPanel() 会返回 null，若不清，下一次注入后 p === panelRef 成立，
-            // watchPanel() 就永远不会启动 —— 第二次打开公式面板时守卫整体失明。
-            panelRef = null;
-            clearInterval(panelTimer);
-            panelTimer = null;
-            // 面板不在场时校准视口基准（此刻不会有输入法把视口顶矮）
-            if (!kbBarVisible()) {
-                calibrate();
-            }
-            // 自愈：面板其实还开着，但注入的 math-field / 键盘已经被拆掉了。
-            // 历史日志里出现过这种窗口（面板被瞬时隐藏 → cleanup 拆 DOM → 面板又显回来），
-            // 表现就是「公式键盘还在，但点什么都不输入」。重新注入一次即可，
-            // 内容不会丢：真身一直是思源那个 textarea。
-            if (reattachLeft > 0 && reattachCurrentPanel()) {
-                reattachLeft--;
-            }
-            return;
-        }
-        if (p === panelRef) {
-            // 同一面板、但监视器已经停了（中途被 fn__none 挡过一次等）→ 重新拉起来，
-            // 否则整个会话的后半段都在裸奔。
-            if (!panelTimer && panelOpen(p)) {
-                dbg("panel-reopen", "resume");
-                watchPanel(p);
-            }
-            return;
-        }
-        panelRef = p;
-        reattachLeft = 3;
-        if (now() - lastExecAt > 4000) {
-            execCount = 0;
-        }
-        dbg("panel-open", inTableScene() ? "table=1" : "table=0");
-        watchPanel(p);
-    };
-
-    let guardBodyObserver: MutationObserver | null = null;
-    try {
-        guardBodyObserver = new MutationObserver(check);
-        guardBodyObserver.observe(document.body, {
-            childList: true,
-            subtree: true,
-        });
-    } catch (e) {
-        // ignore
-    }
-
-    // 补触发点：用户真正按下公式键盘时再判一次（幂等 + 去抖，上限 2 次）
-    document.addEventListener(
-        "pointerdown",
-        (e) => {
-            if (isBlockMenuSwitch()) {
-                return;
-            }
-            const t = e.target as HTMLElement | null;
-            if (!t || !t.closest) {
-                return;
-            }
-            if (!t.closest(".math-keyboard-container")) {
-                return;
-            }
-            // 输入法不在场就别进来：否则每按一个键都算一次判定，
-            // v0.1.9 日志里一大片 g:skip-no-ime 就是这么来的（把缓冲挤满了）。
-            if (!imePresent()) {
-                return;
-            }
-            const p = findPanel();
-            if (p) {
-                collapse(p, "kb-pointerdown");
-            }
-        },
-        guardOpts(true)
-    );
-
-    /* 块菜单切换：一次性结束 IME 保护窗口；菜单关闭后把面板身份清空，
-     * 下一次 body 变化再由 check() 重新接管，避免旧观察者把菜单要隐藏的
-     * .protyle-util 复活。 */
-    w.__mkCancelImeGuardForMenu = () => {
-        blockUntil = 0;
-        guardUntil = 0;
-        resurrectUntil = 0;
-        resurrectLeft = 0;
-        focusableRestorePending = false;
-        collapsedAt = 0;
-        if (panelClassObserver) {
-            panelClassObserver.disconnect();
-            panelClassObserver = null;
-        }
-        clearInterval(panelTimer);
-        panelTimer = null;
-        sawIme = false;
-    };
-    w.__mkResumeImeGuardAfterMenu = () => {
-        panelRef = null;
-        clearInterval(panelTimer);
-        panelTimer = null;
-    };
-
-    // 插件卸载 / 面板换块时也要停掉监视器，避免残留轮询
-    w.addEventListener("pagehide", () => {
-        clearInterval(panelTimer);
-        panelTimer = null;
-    }, guardOpts(false));
-
-    registerGlobalPatch(() => {
-        try {
-            guardAbort?.();
-        } catch (e) {
-            // ignore
-        }
-        clearInterval(panelTimer);
-        panelTimer = null;
-        panelClassObserver?.disconnect();
-        panelClassObserver = null;
-        guardBodyObserver?.disconnect();
-        guardBodyObserver = null;
-        if (guardedVk && guardedVk.__mkHideGuarded && guardedVk.__mkRawHide) {
-            guardedVk.hide = guardedVk.__mkRawHide;
-            delete guardedVk.__mkRawHide;
-            delete guardedVk.__mkHideGuarded;
-        }
-        guardedVk = null;
-        delete w.__mkRestoreFocusable;
-        delete w.__mkCancelImeGuardForMenu;
-        delete w.__mkResumeImeGuardAfterMenu;
-        delete w.__mkImeGuardV3;
-        panelRef = null;
-    });
-}
 
 let stableToolbarPatch: {
     vk: any;
@@ -1502,6 +747,8 @@ export function initMathLive(
     MathfieldElement.fontsDirectory = FONTS_DIR;
     MathfieldElement.soundsDirectory = null;
     // 必须在首个 showRender 之前装好共享原型钩子，尤其覆盖不派发插件事件的表格路径。
+    configureSharedToolbarHooks({ emitDiag, isInitialized: () => initialized, imeGuardShared });
+    configurePanelPosition({ emitDiag });
     installSharedToolbarHooks();
     setTimeout(installSharedToolbarHooks, 120);
     setTimeout(installSharedToolbarHooks, 600);
@@ -1550,20 +797,7 @@ export function uninstallMathLive() {
     panelWatcherCleanup?.();
     disposeMathKeyboard();
     mathSessionSeq++;
-    latestShow = null;
-    activeCloseHandler = null;
-    for (const [proto, patch] of sharedToolbarPrototypePatches) {
-        if ((proto as any).showRender === patch.showRender.patched) {
-            (proto as any).showRender = patch.showRender.original;
-        }
-        if (patch.setInlineMark &&
-            (proto as any).setInlineMark === patch.setInlineMark.patched) {
-            (proto as any).setInlineMark = patch.setInlineMark.original;
-        }
-    }
-    sharedToolbarPrototypePatches.clear();
-    sharedShowRenderProtos = new WeakSet<object>();
-    sharedSetInlineMarkProtos = new WeakSet<object>();
+    resetSharedToolbarHooks();
     document.body.style.removeProperty("--contains-highlight-background-color");
     /* 卸载可逆：撤销所有全局补丁、还原全局键盘布局，并清掉旧实例注入的容器。
      * 覆盖安装后重载插件时，页面上的公式输入框仍绑定旧构建的组件；把旧容器移除，
@@ -1637,409 +871,7 @@ let injectSource = "event";
  *   - 一次关闭出现多个 close-retry，旧会话把旧 LaTeX 写回复用的 textarea；
  *   - 当前会话反而拿不到首轮 showRender 捕获的准确目标。
  * 这里只保留一份共享钩子，再转发给当前会话。 */
-type LatestShow = {
-    protyle: any;
-    toolbar: any;
-    renderElement: Element;
-    at: number;
-};
-type SharedCloseHandler = (
-    tb: any,
-    original: (...args: any[]) => any,
-    patched: (...args: any[]) => any,
-    args: any[]
-) => { handled: boolean; ret?: any };
-type SharedClosePatch = {
-    tb: any;
-    original: (...args: any[]) => any;
-    patched: (...args: any[]) => any;
-};
 
-let latestShow: LatestShow | null = null;
-let activeCloseHandler: SharedCloseHandler | null = null;
-let sharedShowRenderProtos = new WeakSet<object>();
-let sharedSetInlineMarkProtos = new WeakSet<object>();
-type SharedToolbarPrototypePatch = {
-    showRender: { original: (...args: any[]) => any; patched: (...args: any[]) => any };
-    setInlineMark?: { original: (...args: any[]) => any; patched: (...args: any[]) => any };
-};
-const sharedToolbarPrototypePatches = new Map<object, SharedToolbarPrototypePatch>();
-const sharedCloseCallbacks = new WeakSet<object>();
-const sharedClosePatches = new WeakMap<object, SharedClosePatch>();
-/** 公式会话代次：新注入后，旧会话所有延迟回写都必须失效。 */
-let mathSessionSeq = 0;
-/** 全局唯一的目标标记，避免不同会话都使用 data-mk-t="1"。 */
-let mathTargetStampSeq = 0;
-
-/** 给当前原生子面板关闭回调安装一次共享转发器，并返回可追踪的补丁身份。 */
-function hookSharedCloseOn(tb: any): SharedClosePatch | null {
-    if (!tb) {
-        return null;
-    }
-    const existing = sharedClosePatches.get(tb);
-    if (existing && tb.subElementCloseCB === existing.patched) {
-        return existing;
-    }
-    const cur = tb.subElementCloseCB;
-    if (typeof cur !== "function" || sharedCloseCallbacks.has(cur)) {
-        return null;
-    }
-    // 只标记包装函数；恢复后的原生回调必须允许在可见面板重建时重新包装。
-    const patched = function (this: any, ...args: any[]) {
-        const handler = activeCloseHandler;
-        if (handler) {
-            const result = handler(this, cur, patched, args);
-            if (result.handled) {
-                return result.ret;
-            }
-        }
-        return cur.apply(this, args);
-    };
-    sharedCloseCallbacks.add(patched);
-    tb.subElementCloseCB = patched;
-    const patch = { tb, original: cur, patched };
-    sharedClosePatches.set(tb, patch);
-    emitDiag(
-        "mk:close-hook",
-        "ok lite=" + (tb.protyle && tb.protyle.lite ? 1 : 0)
-    );
-    return patch;
-}
-
-/**
- * 「伴随 UI」判定（v0.4.6）：移动端快捷工具条 / 思源自带键盘工具条。
- *
- * v0.4.5 现场日志里，点一下工具条上的按钮（`pd out span.sy-mb-item-text`）
- * 之后 128ms 面板就被 `fn__none`、接着 `vk.hide()` —— 用户看到的是
- * 「面板刚打开、还没点到里面的功能，公式键盘就被提前关闭了」。
- *
- * 链路是三处各自把工具条当成「编辑器外面」：
- *   1) `onDocPointerdown`：不在 .math-keyboard-* 内 → 立刻 vk.hide()
- *   2) `onPreGesture`：不在面板内 → allowCloseOnce()，思源随后关整个面板
- *   3) `onBlockClick`：IME 收起窗口内把落点拦掉（stopImmediatePropagation），
- *      工具条按钮于是「点了没反应」
- * 三处统一认这个选择器。工具条属于编辑辅助 UI，和公式面板是同一个任务上下文，
- * 点它不该等于「用户要离开公式编辑」。
- */
-const COMPANION_UI_SELECTOR = [
-    // BlockBar（块捷坞）底栏 / 模板面板 / 日期时间选择器。
-    // v0.4.6 逐条列举漏掉了面板里的 `.sy-mb-item` 行（日志 `pd out div.sy-mb-item`），
-    // 改成前缀通配后，BlockBar 以后加任何 `.sy-mb-*` / `.sy-picker-*` 都自动覆盖。
-    "[class*='sy-mb']",
-    "[class*='sy-picker']",
-    "#syMobileToolbar",
-    "#syMobileToolbarSheet",
-    "#syMobileToolbarPicker",
-    // 思源自带键盘工具条
-    "#keyboardToolbar",
-].join(",");
-
-function isCompanionUi(t: Element | null): boolean {
-    if (!t || !t.closest) {
-        return false;
-    }
-    try {
-        return !!t.closest(COMPANION_UI_SELECTOR);
-    } catch (e) {
-        return false;
-    }
-}
-
-/**
- * 伴随 UI 里「真的需要键盘焦点」的控件（v0.4.7）。
- *
- * v0.4.6 对 `isCompanionUi` 一律不抢焦点，范围放得太宽：工具条上的按钮、
- * 面板里的列表行根本不需要焦点，焦点落在它们身上等于**离开了编辑器**，
- * 系统输入法据此收起 —— 表现就是「点一下工具栏，键盘体验被收起来了」。
- * 只有输入框这类控件才值得把焦点让出去。
- */
-function isCompanionEditable(t: Element | null): boolean {
-    if (!t || !isCompanionUi(t)) {
-        return false;
-    }
-    try {
-        if ((t as any).isContentEditable === true) {
-            return true;
-        }
-        const box = t.closest(
-            "input, textarea, select, [contenteditable='true'], [contenteditable='']"
-        );
-        return !!box && !box.hasAttribute("readonly");
-    } catch (e) {
-        return false;
-    }
-}
-
-/** 只接管数学 showRender，代码块等其他面板绝不进入公式会话。 */
-function isMathRenderElement(el: Element | null): boolean {
-    if (!el || !el.getAttribute) {
-        return false;
-    }
-    const types = (el.getAttribute("data-type") || "").split(/\s+/);
-    return el.getAttribute("data-subtype") === "math" ||
-        types.includes("inline-math") || types.includes("NodeMathBlock");
-}
-
-function sharedCellDesc(block: Element | null, cell: Element): string {
-    if (!block) {
-        return "?";
-    }
-    try {
-        return String(Array.from(block.querySelectorAll("td, th")).indexOf(cell));
-    } catch (e) {
-        return "?";
-    }
-}
-
-/**
- * 找出本次行级公式应该插入的单元格。
- *
- * v0.4.4：**用户点过的那一格优先**。
- * Android 的 `<table contenteditable>` 里点一个空单元格不一定触发 selectionchange，
- * 于是 `lastCellRange` 会停在上一个单元格上；旧逻辑优先用选区，公式就插到了
- * 「后一个单元格」（现场：点第 3 格、结果显示在第 4 格）。
- * 现在把 pointerdown 记下的单元格当成唯一权威信号，选区只在没有点击记录时兜底。
- */
-function sharedPickTargetCell(block: HTMLElement): HTMLElement | null {
-    const t = Date.now();
-    const valid = (c: HTMLElement | null | undefined): c is HTMLElement =>
-        !!c && c.isConnected && block.contains(c) && c.getClientRects().length > 0;
-
-    // 1) 刚点过的单元格（pointerdown 是用户显式动作，比残留选区可靠）
-    if (t - lastCellAt < 20000 && valid(lastCellEl)) {
-        return lastCellEl;
-    }
-    // 2) 最近一次落在单元格内的折叠选区
-    const rec = lastCellRange;
-    if (rec && t - lastCellRangeAt < 60000) {
-        try {
-            const sc = rec.startContainer;
-            const el = sc.nodeType === 1 ? (sc as Element) : sc.parentElement;
-            const c = el && el.closest
-                ? (el.closest("td, th") as HTMLElement | null)
-                : null;
-            if (valid(c)) {
-                return c;
-            }
-        } catch (e) {
-            // ignore
-        }
-    }
-    // 3) 表格被重渲染过（td 换成新节点）时，按块 id + 序号找回同一个格子
-    if (lastCellBlockId && lastCellIdx >= 0 && t - lastCellAt < 120000 &&
-        lastCellBlockId === (block.getAttribute("data-node-id") || "")) {
-        try {
-            const c = block.querySelectorAll("td, th")[lastCellIdx] as
-                HTMLElement | undefined;
-            if (valid(c)) {
-                return c as HTMLElement;
-            }
-        } catch (e) {
-            // ignore
-        }
-    }
-    return null;
-}
-
-/** range 停在 table 容器、或停在与用户点选不一致的单元格时，都拽回目标单元格。 */
-function sharedFixRangeIntoSameCell(tb: any): boolean {
-    let r: Range | null = null;
-    try {
-        r = (tb && tb.range) || null;
-    } catch (e) {
-        return false;
-    }
-    if (!r) {
-        return false;
-    }
-    let startEl: Element | null = null;
-    try {
-        const sc = r.startContainer;
-        startEl = sc.nodeType === 1 ? (sc as Element) : sc.parentElement;
-    } catch (e) {
-        return false;
-    }
-    if (!startEl || !startEl.closest) {
-        return false;
-    }
-    const startCell = startEl.closest("td, th") as HTMLElement | null;
-    const block = (startCell || startEl).closest(
-        '[data-type~="NodeTable"]'
-    ) as HTMLElement | null;
-    if (!block) {
-        return false;
-    }
-    const cell = sharedPickTargetCell(block);
-    if (!cell) {
-        // 只有「锚点在表格容器上」才算异常；已经在某个单元格里就按用户现场位置走。
-        if (!startCell) {
-            emitDiag("mk:range-fix", "miss");
-        }
-        return false;
-    }
-    // 与目标一致 → 用户点得准，不要自作聪明
-    if (startCell === cell) {
-        return false;
-    }
-    /* 桌面端用户可能是点完单元格再用方向键把光标挪到别的格子，那时选区才是最新意图；
-     * 只有移动端（点选中一格、选区却残留上一格）才强制纠正。 */
-    if (startCell && !isMobile) {
-        return false;
-    }
-    /* v0.4.4：锚点虽然在某个 td 里，但不是用户刚点的那个 —— Android 表格的
-     * 选区常常滞后一拍（点第 3 格、选区还在第 4 格），照旧插入就会「跑到后一格」。
-     * 这里以用户最后一次点选为准，把 range 搬过去。 */
-    try {
-        const rec = lastCellRange;
-        if (rec && rec.collapsed && Date.now() - lastCellRangeAt < 60000) {
-            const sc = rec.startContainer;
-            const el = sc.nodeType === 1 ? (sc as Element) : sc.parentElement;
-            if (el && cell.contains(el)) {
-                r.setStart(rec.startContainer, rec.startOffset);
-                r.collapse(true);
-                emitDiag(
-                    "mk:range-fix",
-                    "rec " + (startCell ? sharedCellDesc(block, startCell) : "out") +
-                    ">" + sharedCellDesc(block, cell)
-                );
-                return true;
-            }
-        }
-        const nr = document.createRange();
-        nr.selectNodeContents(cell);
-        nr.collapse(false);
-        r.setStart(nr.startContainer, nr.startOffset);
-        r.collapse(true);
-        emitDiag(
-            "mk:range-fix",
-            "end " + (startCell ? sharedCellDesc(block, startCell) : "out") +
-            ">" + sharedCellDesc(block, cell)
-        );
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-/** 空公式已经插到 table 外时，趁尚未写入内容搬回目标单元格。 */
-function sharedReparentIntoSameCell(node: HTMLElement): HTMLElement | null {
-    try {
-        if (node.closest("td, th") ||
-            (node.getAttribute("data-content") || "").length) {
-            return null;
-        }
-        const block = node.closest('[data-type~="NodeTable"]') as HTMLElement | null;
-        if (!block || !block.contains(node)) {
-            return null;
-        }
-        const cell = sharedPickTargetCell(block);
-        if (!cell || cell.contains(node)) {
-            return null;
-        }
-        cell.appendChild(node);
-        emitDiag("mk:reparent", "cell=" + sharedCellDesc(block, cell));
-        return cell;
-    } catch (e) {
-        return null;
-    }
-}
-
-/**
- * 在插件初始化时安装一次。首次表格公式也发生在任何 inject 之前，因此不能再
- * 等到 injectEditor 内才挂钩。所有函数均为模块级，不持有某一轮会话的闭包。
- */
-function installSharedToolbarHooks() {
-    if (!initialized) {
-        return;
-    }
-    try {
-        const sy = (window as any).siyuan;
-        const m = sy && sy.mobile;
-        const ed = (m && (m.popEditor && m.popEditor.protyle ? m.popEditor : m.editor)) || null;
-        const tb = ed && ed.protyle && ed.protyle.toolbar;
-        if (!tb || typeof tb.showRender !== "function") {
-            return;
-        }
-        const proto = Object.getPrototypeOf(tb);
-        if (!proto || sharedShowRenderProtos.has(proto)) {
-            return;
-        }
-        sharedShowRenderProtos.add(proto);
-        const raw = (proto as any).showRender;
-        const patchedShowRender = function (
-            this: any,
-            p: any,
-            el: Element,
-            ...rest: any[]
-        ) {
-            if (!isMathRenderElement(el)) {
-                return raw.apply(this, [p, el, ...rest]);
-            }
-            try {
-                if (sharedReparentIntoSameCell(el as HTMLElement)) {
-                    const r = this && this.range;
-                    if (r) {
-                        r.setStartBefore(el);
-                        r.collapse(true);
-                    }
-                }
-            } catch (e) {
-                // ignore
-            }
-            // 只记录，不转发给旧会话。新面板注入时再按 toolbar/panel 归属消费，
-            // 从机制上避免旧会话把新公式误认成自己的回写目标。
-            latestShow = {
-                protyle: p,
-                toolbar: this,
-                renderElement: el,
-                at: Date.now(),
-            };
-            const ret = raw.apply(this, [p, el, ...rest]);
-            try {
-                hookSharedCloseOn(this);
-            } catch (e) {
-                // ignore
-            }
-            return ret;
-        };
-        (proto as any).showRender = patchedShowRender;
-        const prototypePatch: SharedToolbarPrototypePatch = {
-            showRender: { original: raw, patched: patchedShowRender },
-        };
-        sharedToolbarPrototypePatches.set(proto, prototypePatch);
-        emitDiag("mk:show-hook", "ok proto=1");
-
-        if (typeof (proto as any).setInlineMark === "function" &&
-            !sharedSetInlineMarkProtos.has(proto)) {
-            sharedSetInlineMarkProtos.add(proto);
-            const rawSet = (proto as any).setInlineMark;
-            const patchedSetInlineMark = function (
-                this: any,
-                p: any,
-                type: string,
-                action: string,
-                ...rest: any[]
-            ) {
-                if (type === "inline-math") {
-                    try {
-                        sharedFixRangeIntoSameCell(this);
-                    } catch (e) {
-                        // ignore
-                    }
-                }
-                return rawSet.apply(this, [p, type, action, ...rest]);
-            };
-            (proto as any).setInlineMark = patchedSetInlineMark;
-            prototypePatch.setInlineMark = {
-                original: rawSet,
-                patched: patchedSetInlineMark,
-            };
-            emitDiag("mk:mark-hook", "ok proto=1");
-        }
-    } catch (e) {
-        // ignore
-    }
-}
 
 /**
  * 面板真身仍在显示、但 `.math-keyboard-panel`（math-field + 键盘）已经不在 DOM 里，
@@ -2309,523 +1141,6 @@ function installPanelWatcher() {
     };
 }
 
-/**
- * 把面板坐标 clamp 在视口内（顶部避开顶栏、左右留边），防止任何情况下超出屏幕。
- * 仅修正超出的方向，不改变未超出的坐标；面板宽度超过视口时也收回（防右侧溢出）。
- */
-function clampToViewport(panel: HTMLElement) {
-    const rect = panel.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const topBarEl = document.querySelector(".layout__header") as HTMLElement | null;
-    const minTop = topBarEl ? topBarEl.getBoundingClientRect().bottom : 0;
-    // 宽度超过视口（窗口缩小或用户拖宽后残留）：收回宽度，保证左右都在屏内
-    if (rect.width > vw - 16) {
-        panel.style.width = (vw - 16) + "px";
-        panel.style.maxWidth = (vw - 16) + "px";
-    }
-    let left = rect.left;
-    let top = rect.top;
-    left = Math.max(8, Math.min(left, vw - rect.width - 8));
-    top = Math.max(minTop + 4, Math.min(top, vh - rect.height - 8));
-    if (left !== rect.left) {
-        panel.style.left = left + "px";
-    }
-    if (top !== rect.top) {
-        panel.style.top = top + "px";
-    }
-}
-
-/** 面板「钉住」标记类（index.scss 据此补 right/bottom/margin/max-height） */
-const PANEL_PINNED_CLASS = "math-keyboard-panel-pinned";
-
-/**
- * 每个面板会话的钉住状态。面板是单例复用的，所以用 WeakMap 而不是数据集。
- * at       = 首次钉住的时刻（开箱期内允许重算，稳定后冻结）
- * left/top = 目标坐标（视口坐标，冻结后不再随内容变化）
- */
-const pinState = new WeakMap<
-    HTMLElement,
-    { at: number; left: number; top: number }
->();
-
-/**
- * 注入时的锚点，只用来找「文档」编辑区。
- * 表格单元格里的编辑器本身就是一个 .protyle（.table__cell-editor.protyle，
- * 见 siyuan-master app/src/assets/scss/protyle/_protyle.scss:1035），
- * 它内部的 .protyle-content 只有单元格那么大 —— 拿它算中心会把面板按到角落，
- * 而且单元格宽度会随输入变化，面板就"跟着内容漂"。所以从锚点往上找面积最大的那块。
- */
-const pinAnchor = new WeakMap<HTMLElement, Element>();
-
-/* ---------- 钉住诊断 ----------
- * PC 端「表格里窗口跟着内容跑」在沙盒里无法复现（表格单元格随输入变宽变高、
- * 只有真机点得出来）。没有日志只能盲改，所以这里把定位全过程的每个关键量都记下来：
- *   选中的基准区   area=L,T,W,H   ← 决定"文档中心"到底取到了谁
- *   面板实际矩形   r=L,T,W,H      ← 真正的观测量；跟着内容跑就是它变了
- *   目标坐标       st=L,T         ← 我们冻结下来的坐标
- *   内联 left/top  il=L,T         ← 有人改写就会变（配合 mk:pin-write 看是谁）
- *   生效与否       位置对不上 → mk:pin-fix（修正）或 pin-stuck（left/top 根本不起作用）
- * 每次会话上限 90 条，避免把 300 条的环形缓冲挤爆。
- */
-let pinDiagCount = 0;
-/** 正在写 left/top（style 观察器据此跳过自己） */
-let pinWriting = false;
-/** 坐标回补的次数（只用于限流日志） */
-let pinFixCount = 0;
-/** 连续回补却毫无效果的次数 —— left/top 被更强的规则钉住了 */
-let pinStuckCount = 0;
-
-const r0 = (n: number) => Math.round(n);
-
-/** 元素简述（诊断用，避免整条 className 太长） */
-function elDesc(el: Element | null): string {
-    if (!el) {
-        return "-";
-    }
-    try {
-        let tag = String(el.tagName || "?").toLowerCase();
-        const cls =
-            typeof (el as HTMLElement).className === "string"
-                ? (el as HTMLElement).className
-                : "";
-        const c = String(cls || "")
-            .split(/\s+/)
-            .filter(Boolean)
-            .slice(0, 2)
-            .join(".");
-        return c ? tag + "." + c : tag;
-    } catch (e) {
-        return "?";
-    }
-}
-
-/**
- * 面板元素的稳定编号（诊断用）。
- * 页面上有 3 个 `.protyle-util`（文档、单元格编辑器、另一个 protyle），
- * `elDesc` 只能看出父节点长什么样、分不清是哪一只 ——
- * 日志里 66ms 内出现 5 次 `mk:inject` 时，靠这个编号才能判断
- * 是「同一只面板被反复注入」还是「注入打到了别的 util 上」。
- */
-const panelUids = new WeakMap<Element, number>();
-let panelUidSeq = 0;
-function panelUid(el: Element | null): number {
-    if (!el) {
-        return -1;
-    }
-    let id = panelUids.get(el);
-    if (!id) {
-        id = ++panelUidSeq;
-        panelUids.set(el, id);
-    }
-    return id;
-}
-
-/** 面板标题（诊断用）：公式面板恒为「数学公式 / 行级公式」 */
-function panelTitleText(panel: HTMLElement | null): string {
-    if (!panel) {
-        return "-";
-    }
-    try {
-        const t = panel.querySelector(
-            ".fn__flex-1.resize__move"
-        ) as HTMLElement | null;
-        const s = ((t && t.innerText) || "").trim().replace(/\s+/g, "_");
-        return s ? s.slice(0, 10) : "-";
-    } catch (e) {
-        return "?";
-    }
-}
-
-function pinDiag(tag: string, panel: HTMLElement, extra = "") {
-    if (!getSettings().diagnosticsEnabled || pinDiagCount >= 90) {
-        return;
-    }
-    pinDiagCount++;
-    try {
-        const r = panel.getBoundingClientRect();
-        const st = pinState.get(panel);
-        let pos = "?";
-        try {
-            pos = getComputedStyle(panel).position;
-        } catch (e) {
-            // ignore
-        }
-        const il = parseFloat(panel.style.getPropertyValue("left"));
-        const it = parseFloat(panel.style.getPropertyValue("top"));
-        const parts = [
-            "op=" + (getSettings().keyboardPlacement === "bottom" ? "btm" : "bel"),
-            "pin=" + (panel.classList.contains(PANEL_PINNED_CLASS) ? 1 : 0),
-            "drag=" +
-                (panel.firstElementChild?.getAttribute("data-drag") === "true"
-                    ? 1
-                    : 0),
-            "pos=" + pos,
-            "r=" + r0(r.left) + "," + r0(r.top) + "," + r0(r.width) + "," + r0(r.height),
-            "st=" + (st ? r0(st.left) + "," + r0(st.top) : "-"),
-            "il=" + (isNaN(il) ? "-" : r0(il)) + "," + (isNaN(it) ? "-" : r0(it)),
-            "vh=" + window.innerHeight,
-        ];
-        emitDiag(
-            "mk:pin",
-            tag + " " + parts.join(" ") + (extra ? " " + extra : "")
-        );
-    } catch (e) {
-        // ignore
-    }
-}
-
-/** 「文档中心」基准：从 from 往上，取面积最大的 .protyle-content（太小的按单元格处理，跳过） */
-function docAreaRect(from: Element | null) {
-    const vp = {
-        left: 0,
-        top: 0,
-        width: window.innerWidth,
-        height: window.innerHeight,
-        src: "viewport",
-    };
-    let best: {
-        left: number;
-        top: number;
-        width: number;
-        height: number;
-        src: string;
-    } | null = null;
-    let node: Element | null = from;
-    while (node) {
-        if (node.classList && node.classList.contains("protyle")) {
-            const c = node.querySelector(".protyle-content") as HTMLElement | null;
-            if (c) {
-                const r = c.getBoundingClientRect();
-                if (
-                    r.width > 320 &&
-                    r.height > 200 &&
-                    (!best || r.width * r.height > best.width * best.height)
-                ) {
-                    best = {
-                        left: r.left,
-                        top: r.top,
-                        width: r.width,
-                        height: r.height,
-                        src: elDesc(node) + ">" + elDesc(c),
-                    };
-                }
-            }
-        }
-        node = node.parentElement;
-    }
-    return best || vp;
-}
-
-/**
- * 写坐标（唯一入口）。
- * 用【内联 + important】：优先级高于任何样式表规则，思源 setPosition() 写的
- * 内联 top/left 也压不过它 —— 这是"内容变化不再带动窗口"的硬保证。
- */
-function writePin(panel: HTMLElement, left: number, top: number) {
-    const l = r0(left);
-    const t = r0(top);
-    pinWriting = true;
-    try {
-        panel.style.setProperty("--mk-panel-left", l + "px");
-        panel.style.setProperty("--mk-panel-top", t + "px");
-        // position 也写内联：样式表里万一有更具体的规则（例如思源移动端的
-        // .protyle-util--mobile 把面板改成 absolute），left/top 的语义就变了，
-        // 面板会按祖先定位而不是视口定位 —— 看起来就是"钉不住"。
-        panel.style.setProperty("position", "fixed", "important");
-        panel.style.setProperty("left", l + "px", "important");
-        panel.style.setProperty("top", t + "px", "important");
-    } finally {
-        pinWriting = false;
-    }
-}
-
-/** 目标坐标写入 CSS 变量与内联样式，并打上钉住标记 */
-function applyPin(panel: HTMLElement, left: number, top: number) {
-    writePin(panel, left, top);
-    panel.classList.add(PANEL_PINNED_CLASS);
-}
-
-/**
- * 写完立刻量一次：视口坐标与目标不符就把差值补回去（最多迭代一次）。
- *
- * 为什么需要：`.protyle-util` 是 position:fixed，正常情况下 left/top 就是视口坐标。
- * 但只要面板的某个祖先带了 transform / filter / will-change，fixed 的包含块就变成
- * 那个祖先，left/top 会被整体平移 —— 面板看着"没钉在中心"，之后内容一变还会跟着漂。
- * 这个回补与漂移看护用的是同一套差值补偿，与"谁把坐标改错了"无关。
- */
-function settlePin(panel: HTMLElement, st: { left: number; top: number }) {
-    const r = panel.getBoundingClientRect();
-    const dx = st.left - r.left;
-    const dy = st.top - r.top;
-    if (Math.abs(dx) <= 1.5 && Math.abs(dy) <= 1.5) {
-        pinStuckCount = 0;
-        return;
-    }
-    const curL = parseFloat(panel.style.getPropertyValue("left")) || 0;
-    const curT = parseFloat(panel.style.getPropertyValue("top")) || 0;
-    writePin(panel, curL + dx, curT + dy);
-    if (pinFixCount < 8) {
-        pinFixCount++;
-        emitDiag("mk:pin-fix", "init dx=" + r0(dx) + " dy=" + r0(dy));
-    }
-}
-
-/** 拔掉钉子：把当前位置固化为普通内联样式（视觉零跳动），位置交还思源 / 用户拖拽 */
-function unpinPanel(panel: HTMLElement) {
-    if (!panel.classList.contains(PANEL_PINNED_CLASS)) {
-        return;
-    }
-    const rect = panel.getBoundingClientRect();
-    panel.classList.remove(PANEL_PINNED_CLASS);
-    panel.style.removeProperty("position");
-    panel.style.removeProperty("left");
-    panel.style.removeProperty("top");
-    panel.style.removeProperty("--mk-panel-left");
-    panel.style.removeProperty("--mk-panel-top");
-    panel.style.left = Math.round(rect.left) + "px";
-    panel.style.top = Math.round(rect.top) + "px";
-}
-
-/**
- * PC 端：把公式编辑面板（protyle-util）钉在编辑区（文档）中心。
- *
- * 背景一（高度暴涨）：思源 showRender() 的 autoHeight() 在触发 open-noneditableblock
- * 事件【之前】执行，插件随后注入 math-field + 虚拟键盘使面板高度暴涨（约 +400px）。
- * 此时若被编辑的公式块位于视口底部/右侧附近，面板会溢出屏幕或偏离文档中心。
- *
- * 背景二（跟着内容跑）：autoHeight() 还挂在 textarea 的 input 上
- * （protyle/toolbar/index.ts:1745 → 1621-1643），每次输入都会
- * setPosition(subElement, nodeRect.left + …, nodeRect.bottom, …)，把面板重新锚到公式块
- * 下方并按新的 clientHeight 重算水平居中。表格单元格里 nodeRect 会随输入变宽变高，
- * 于是面板整体"跟着内容位移"。
- *
- * v0.2.2 只冻结了 top、left 每轮重算，且基准取的是「最近的那个 .protyle-content」——
- * 表格场景下那个就是单元格本身，宽度随内容变 → 窗口照样左右漂。v0.2.3 改为：
- *   1. 基准取面积最大的 .protyle-content（单元格那块太小，被过滤）→ 真正的文档中心；
- *   2. left 与 top 一起冻结：开箱期（首钉后 900ms，键盘还在异步渲染）允许重算，
- *      之后内容再怎么变都不重算；
- *   3. 坐标写成内联 !important，双保险压过思源 setPosition()。
- *
- * v0.2.4（现场仍报"表格里窗口照跑"）补三处漏洞：
- *   1. **删掉 `keyboardPlacement === "bottom"` 的提前返回**。桌面端只要选过"底部"
- *      （设置文件跨端同步，手机上选过就会带过来），repositionPanel 直接 return，
- *      一次都没钉过 —— 面板于是完全跟着 autoHeight 跑。这是最可能的真凶。
- *   2. **底部挂载时按键盘实际高度收窄垂直可用区**，面板不再正中在键盘上。
- *   3. **写完立刻量一次（settlePin）+ 160ms 常驻看护（startPinWatch）**：
- *      祖先有 transform 时 fixed 的包含块不是视口，left/top 会被整体平移；
- *      这里按差值补偿，与"谁改错了"无关，也不依赖 !important 是否生效。
- * 全过程有 pin / pinw / pinfix / pinstuck 四条诊断可查（见 diag.ts）。
- *
- * 幂等且轻量，可在键盘渲染完成、键盘布局切换、窗口缩放后重复调用。
- * 用户拖拽/缩放时（pointerdown 命中 .resize__*）会先 unpinPanel()，之后走
- * data-drag 分支：只 clamp 防超屏，不再强制居中。
- */
-function repositionPanel(panel: HTMLElement, why = "call") {
-    if (isMobile) {
-        return;
-    }
-    // 用户拖拽/缩放过后（思源 moveResize afterCB 设置 data-drag="true"），
-    // 尊重用户位置：只 clamp 防超屏，不强制居中。
-    // 注意：data-drag 是思源的持久属性（面板单例复用且思源从不清理），
-    // 因此 injectEditor 在注入时已先移除残留标记，此处读到的只可能是本次会话
-    // 用户拖拽产生的，不会误伤。
-    const flexCol = panel.firstElementChild as HTMLElement | null;
-    if (flexCol?.getAttribute("data-drag") === "true") {
-        unpinPanel(panel);
-        clampToViewport(panel);
-        pinDiag("drag", panel, "why=" + why);
-        return;
-    }
-    const rect = panel.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    // 顶部避开顶栏（tab 栏）
-    const topBarEl = document.querySelector(
-        ".layout__header"
-    ) as HTMLElement | null;
-    const minTop = topBarEl ? topBarEl.getBoundingClientRect().bottom : 0;
-
-    // 「底部」挂载：键盘 fixed 在屏幕底部，垂直可用区必须扣掉键盘本身，
-    // 否则面板会正中在键盘上。v0.2.2 之前这里直接 return（桌面端选了"底部"就
-    // 完全不做定位），面板于是跟着思源 autoHeight 走 —— 这也是一条"跟着内容跑"的路径。
-    const bottomMode = getSettings().keyboardPlacement === "bottom";
-    let kbH = 0;
-    if (bottomMode) {
-        const kbEl = document.querySelector(
-            ".math-keyboard-container--bottom"
-        ) as HTMLElement | null;
-        if (kbEl) {
-            kbH = Math.round(kbEl.getBoundingClientRect().height);
-        }
-    }
-    const maxBottom = Math.max(minTop + 120, vh - kbH - 8);
-
-    const now = Date.now();
-    const st = pinState.get(panel);
-    let left: number;
-    let top: number;
-    let frozen = 0;
-    let areaInfo = "";
-    if (st && now - st.at > 900) {
-        // 冻结：位置完全沿用首钉结果。面板长高由 CSS max-height 兜住（内部滚动），
-        // 所以这里不做"溢出上移"，否则又会变成"越输入越往上跑"。
-        frozen = 1;
-        left = st.left;
-        top = st.top;
-    } else {
-        const a = docAreaRect(pinAnchor.get(panel) || panel.parentElement);
-        areaInfo =
-            "a=" + a.src + ":" + r0(a.left) + "," + r0(a.top) + "," +
-            r0(a.width) + "," + r0(a.height);
-        const usable = Math.min(a.height, maxBottom - a.top);
-        left = a.left + (a.width - rect.width) / 2;
-        top = a.top + (usable - rect.height) / 2;
-    }
-    // 只做「不越界」的兜底：视口变小 / 面板超出左右边 / 比可用高度还高
-    left = Math.max(8, Math.min(left, vw - rect.width - 8));
-    top = Math.max(
-        minTop + 4,
-        Math.min(top, Math.max(minTop + 4, maxBottom - rect.height))
-    );
-    const L = r0(left);
-    const T = r0(top);
-    pinState.set(panel, { at: st ? st.at : now, left: L, top: T });
-    applyPin(panel, L, T);
-    // 写完之后再量一次：包含块不是视口时（祖先有 transform）差值补偿
-    settlePin(panel, { left: L, top: T });
-    pinDiag(
-        "repos",
-        panel,
-        "why=" + why + " fz=" + frozen + (areaInfo ? " " + areaInfo : "")
-    );
-}
-
-/**
- * 钉住看护：常驻低频比对，位置被谁挪了就补回去。
- *
- * 与「内联 !important」是两道互补的保险：!important 保证样式优先级，
- * 这里保证**观测量**（getBoundingClientRect）与目标一致 —— 即使动它的是
- * 祖先 transform、键盘容器高度变化、或任何我们没预料到的代码。
- * 只在桌面端、且面板处于钉住状态时运行，每 160ms 读一次 rect，开销可忽略。
- */
-let pinWatchTimer: any = null;
-function startPinWatch(panel: HTMLElement) {
-    if (isMobile) {
-        return;
-    }
-    // 面板是单例复用的：新会话必须让旧看护彻底停下，否则它会继续去修正这个面板，
-    // 但目标坐标还停留在上一个会话（位置会莫名其妙跳到上次的中心点）。
-    stopPinWatch();
-    pinWatchTimer = setInterval(() => {
-        if (!panel.isConnected || !panel.classList.contains(PANEL_PINNED_CLASS)) {
-            return;
-        }
-        const st = pinState.get(panel);
-        if (!st) {
-            return;
-        }
-        const r = panel.getBoundingClientRect();
-        const dx = st.left - r.left;
-        const dy = st.top - r.top;
-        if (Math.abs(dx) <= 1.5 && Math.abs(dy) <= 1.5) {
-            pinStuckCount = 0;
-            return;
-        }
-        const curL = parseFloat(panel.style.getPropertyValue("left")) || 0;
-        const curT = parseFloat(panel.style.getPropertyValue("top")) || 0;
-        writePin(panel, curL + dx, curT + dy);
-        pinStuckCount++;
-        if (pinFixCount < 8) {
-            pinFixCount++;
-            emitDiag(
-                "mk:pin-fix",
-                "watch dx=" + r0(dx) + " dy=" + r0(dy) +
-                " il=" + r0(curL) + "," + r0(curT)
-            );
-        }
-        if (pinStuckCount >= 10) {
-            // 连补 10 次位置都没变：left/top 被更强的规则压住了（或包含块在缩放），
-            // 停手并留证据，避免无限写样式。
-            stopPinWatch();
-            emitDiag("mk:pin-stuck", "dx=" + r0(dx) + " dy=" + r0(dy));
-        }
-    }, 160);
-}
-
-function stopPinWatch() {
-    if (pinWatchTimer) {
-        clearInterval(pinWatchTimer);
-        pinWatchTimer = null;
-    }
-}
-
-/** 延迟一拍重新居中面板（等思源 autoHeight / MathLive 键盘渲染先执行完） */
-function scheduleReposition(panel: HTMLElement, delay = 0, why = "timer") {
-    if (isMobile) {
-        return;
-    }
-    setTimeout(() => {
-        if (panel.isConnected) {
-            repositionPanel(panel, why + "@" + delay);
-        }
-    }, delay);
-}
-
-/* ---------- 豁免壳：让思源的「点到编辑器外面」判据认不出我们的 UI ----------
- *
- * 思源 3.8.9 的表格富单元格编辑器（tableCellRichEditor.ts:444-447）在 document
- * 捕获阶段监听 pointerdown，判据是：
- *
- *   belongsToEditor(t) = host.contains(t) || toolbar.subElement.contains(t)
- *                        || t.closest("#keyboardToolbar,#commonMenu,.b3-dialog")
- *   不满足 → finish()   // 只跑 commit()，**不跑** closeSubElement
- *
- * 我们的虚拟键盘挂在 document.body（bottom 模式）上，既不在 host 里，也不在
- * subElement 里 —— 每按一个键都等于「点到了编辑器外面」，编辑器被拆、面板被拆，
- * 而 commit() 读到的是还没回写的旧 data-content ⇒ 公式内容丢失。
- *
- * 判据里有 `.b3-dialog` 这个**类名**（不是 id），所以给注入的 UI 套一层
- * `display:contents` 的 `.b3-dialog` 壳即可豁免：`closest()` 能命中，而
- * `display:contents` 不生成盒子 → 不参与布局、不产生定位包含块、不继承弹窗样式，
- * 键盘仍然是相对视口的 fixed。思源随后会走正常的
- * hideElements → closeSubElement → 回写 data-content 这条路径，内容自然保住。
- */
-function exemptFromCellEditorFinish(el: HTMLElement) {
-    const parent = el.parentElement;
-    if (!parent || parent.classList.contains("mk-exempt")) {
-        return;
-    }
-    const shell = document.createElement("div");
-    shell.className = "b3-dialog mk-exempt";
-    shell.setAttribute(
-        "style",
-        "display:contents!important;position:static!important;" +
-            "background:none!important;box-shadow:none!important;" +
-            "border:0!important;padding:0!important;margin:0!important;"
-    );
-    parent.insertBefore(shell, el);
-    shell.appendChild(el);
-}
-
-/** 拆壳（清理时调用；面板是单例复用的，留着会越堆越多） */
-function unwrapExempt(el: HTMLElement) {
-    const shell = el.parentElement;
-    if (!shell || !shell.classList.contains("mk-exempt")) {
-        return;
-    }
-    if (shell.childElementCount <= 1) {
-        shell.remove();
-    } else {
-        shell.parentElement?.insertBefore(el, shell);
-    }
-}
-
-/**
- * 在公式编辑面板中注入 math-field 与常驻虚拟键盘，
- * 并维护 math-field 与思源原生 textarea 的双向同步。
- * 返回清理函数。
- */
 function injectEditor(
     panel: HTMLElement,
     textarea: HTMLTextAreaElement,
@@ -2837,6 +1152,7 @@ function injectEditor(
     // 新会话从这里开始。上一会话尚未执行完的定时回写、目标搜寻与关闭复核，
     // 只要发现代次不一致就不得再碰 DOM，否则同单元格同序号的新公式会被旧值覆盖。
     const sessionId = ++mathSessionSeq;
+    const sessionScope = createSessionScope();
     // 记录"真身"，供 guard 的自愈重注入使用
     lastInjection = { panel, textarea };
     emitDiag(
@@ -2862,15 +1178,8 @@ function injectEditor(
     // 用户可再次拖拽，拖拽后本次会话通过下方 MutationObserver 检测并尊重其位置。
     const flexCol = panel.firstElementChild as HTMLElement | null;
     flexCol?.removeAttribute("data-drag");
-    // 上一个会话（公式 → 代码块 → 公式）的钉住状态作废，本次重新算中心点
-    pinState.delete(panel);
-    // 锚点：用于找「文档」编辑区。表格单元格编辑器自己也是 .protyle，
-    // 从它往上找面积最大的 .protyle-content 才等于真正的文档区。
-    pinAnchor.set(panel, panel.closest(".table__cell-editor") || panel);
-    // 诊断预算按会话重置
-    pinDiagCount = 0;
-    pinFixCount = 0;
-    pinStuckCount = 0;
+    // 上一个会话的钉住状态作废，按当前锚点重算中心点并重置诊断预算
+    preparePanelPinSession(panel);
     // 桌面端先记一条基线：注入瞬间的 rect / 位置来源。
     // 如果整份日志里只有这一条 pin 而没有 pin repos，说明钉住逻辑根本没跑起来。
     if (!isMobile) {
@@ -2979,9 +1288,46 @@ function injectEditor(
         ocrButton.addEventListener("pointerdown", event => {
             event.preventDefault();
             event.stopPropagation();
-            openOcr();
+            if (ocrContainer) {
+                closeOcr();
+            } else {
+                openOcr();
+            }
         });
         keyboardToggle.after(ocrButton);
+    };
+
+    let menuToggleEl: HTMLElement | null = null;
+    const onMenuTogglePointerdown = (event: PointerEvent) => {
+        const menu = (mf as any).menu || (mf as any)._mathfield?.menu;
+        if (!menu || menu.state === "closed") {
+            return;
+        }
+        // MathLive 原生 handler 在菜单非 closed 时直接 return；Scrim 覆盖在按钮上时
+        // 事件目标是 Scrim 子节点。捕获阶段拦截已打开的再次点击，走原生 hide() 收起。
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (typeof menu.hide === "function") {
+            menu.hide();
+        }
+        mf.classList.remove("tracking");
+        const suppressNext = (e: Event) => {
+            e.preventDefault();
+            e.stopPropagation();
+        };
+        document.addEventListener("pointerup", suppressNext, { capture: true, once: true });
+        document.addEventListener("click", suppressNext, { capture: true, once: true });
+        sessionScope.later(() => {
+            document.removeEventListener("pointerup", suppressNext, true);
+            document.removeEventListener("click", suppressNext, true);
+        }, 300);
+    };
+    const installMenuToggleHook = () => {
+        if (menuToggleEl || !sessionActive || sessionId !== mathSessionSeq) {
+            return;
+        }
+        menuToggleEl = mf.shadowRoot?.querySelector("[part=menu-toggle]") as HTMLElement | null;
+        menuToggleEl?.addEventListener("pointerdown", onMenuTogglePointerdown, true);
     };
 
     // 占位符高亮：mathlive 0.106 把占位符渲染成空的 <span data-atom-id="...">，
@@ -3089,12 +1435,6 @@ function injectEditor(
     /** 本次会话里用户点了多少次快捷工具条（v0.4.6 诊断：确认豁免真的生效） */
     let companionTaps = 0;
 
-    const escDecode = (s: string) =>
-        s
-            .replace(/&lt;/g, "<")
-            .replace(/&gt;/g, ">")
-            .replace(/&quot;/g, '"')
-            .replace(/&amp;/g, "&");
     const squash = (s: string) => escDecode(s).replace(/\s+/g, "");
 
     /* ── 活动目标节点定位 ─────────────────────────────────────────────
@@ -3102,65 +1442,6 @@ function injectEditor(
      * 「块 ID + 单元格序号 + 公式序号」重新定位当前节点，再进入事务分支。
      * data-content 使用与思源一致的属性转义，避免 Lute 往返时双重转义。
      */
-    // 公式节点的选择器有三档，按「可靠性」从高到低：
-    //   1. data-subtype="math"      —— 思源自己的判据（mathRender.ts:29）
-    //   2. data-type~="inline-math" —— Lute 输出的行级公式标记
-    //   3. .katex                   —— KaTeX 渲染出的根节点
-    // 第 3 档是 v0.2.8 新加的兜底：移动端表格单元格里的行级公式在**部分状态**下
-    // 会丢掉前两个属性（v0.2.7 日志里的 `nm=0 all=3` 就是这种现象 —— 单元格里
-    // 明明画着公式，`[data-subtype="math"]` 却一个都查不到）。KaTeX 只要渲染了
-    // 就一定在，所以从 `.katex` 反推它包着的那个 span 最稳。
-    const MATH_SEL =
-        '[data-type~="inline-math"], [data-subtype="math"], [data-type~="NodeMathBlock"]';
-    /** 从 .katex 反推出的公式宿主元素（行级公式的外层 span） */
-    const katexHost = (k: Element): HTMLElement => {
-        let node: Element | null = k;
-        for (let i = 0; i < 3 && node; i++) {
-            if (node.hasAttribute && node.hasAttribute("data-content")) {
-                return node as HTMLElement;
-            }
-            if (
-                node.matches &&
-                node.matches(MATH_SEL) &&
-                node !== k
-            ) {
-                return node as HTMLElement;
-            }
-            node = node.parentElement;
-        }
-        // 走到头也没找到带 data-content 的宿主：退回 .katex 的直接父元素
-        return ((k.parentElement || k) as HTMLElement) || (k as HTMLElement);
-    };
-    const mathNodesIn = (root: ParentNode | null): HTMLElement[] => {
-        if (!root) {
-            return [];
-        }
-        const out: HTMLElement[] = [];
-        const seen = new Set<Element>();
-        const push = (el: Element | null) => {
-            if (!el || seen.has(el)) {
-                return;
-            }
-            seen.add(el);
-            out.push(el as HTMLElement);
-        };
-        try {
-            (Array.from(root.querySelectorAll(MATH_SEL)) as Element[]).forEach(
-                push
-            );
-            (
-                Array.from(root.querySelectorAll(".katex")) as Element[]
-            ).forEach(k => push(katexHost(k)));
-        } catch (e) {
-            // ignore
-        }
-        return out;
-    };
-    const escAttr = (s: string) =>
-        s.replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;");
 
     /** 最近一次的 LaTeX（不随 flush 清空，供直写随时使用） */
     let lastLatex = textarea.value;
@@ -3637,7 +1918,7 @@ function injectEditor(
 
     const closeHandler: SharedCloseHandler = (tb, cur, patched, args) => {
         // 共享钩子可能收到别的 Protyle / 已结束会话的通知，此时完全交还原生逻辑。
-        if (sessionId !== mathSessionSeq || !sessionActive ||
+        if (!tb || sessionId !== mathSessionSeq || !sessionActive ||
             (tb.subElement && tb.subElement !== panel)) {
             return { handled: false };
         }
@@ -3676,7 +1957,7 @@ function injectEditor(
         }
         return { handled: true, ret };
     };
-    activeCloseHandler = closeHandler;
+    hooksState.activeCloseHandler = closeHandler;
 
     /* 单元格定位的实现已全部上移到模块级 sharedFixRangeIntoSameCell /
      * sharedReparentIntoSameCell（v0.4.3 起原型钩子在 initMathLive 就装好，
@@ -3709,8 +1990,8 @@ function injectEditor(
             } catch (e) {
                 // ignore
             }
-            const tapCell = block && lastCellEl && block.contains(lastCellEl)
-                ? sharedCellDesc(block, lastCellEl)
+            const tapCell = block && imeGuardShared.lastCellEl && block.contains(imeGuardShared.lastCellEl)
+                ? sharedCellDesc(block, imeGuardShared.lastCellEl)
                 : "-";
             emitDiag(
                 "mk:show",
@@ -3730,14 +2011,14 @@ function injectEditor(
         }
     };
 
-    /* 首轮 showRender 发生在注入之前：事件详情是快路径，共享钩子的 latestShow
+    /* 首轮 showRender 发生在注入之前：事件详情是快路径，共享钩子的 hooksState.latestShow
      * 则覆盖表格等不派发插件事件的路径。两者都只使用仍连接在文档里的节点。 */
-    const latestForPanel = latestShow &&
-        Date.now() - latestShow.at < 30000 &&
-        latestShow.toolbar && latestShow.toolbar.subElement === panel &&
-        isMathRenderElement(latestShow.renderElement) &&
-        (latestShow.renderElement as HTMLElement).isConnected
-        ? latestShow
+    const latestForPanel = hooksState.latestShow &&
+        Date.now() - hooksState.latestShow.at < 30000 &&
+        hooksState.latestShow.toolbar && hooksState.latestShow.toolbar.subElement === panel &&
+        isMathRenderElement(hooksState.latestShow.renderElement) &&
+        (hooksState.latestShow.renderElement as HTMLElement).isConnected
+        ? hooksState.latestShow
         : null;
     const initialShow = openDetail && openDetail.renderElement
         ? openDetail
@@ -4251,17 +2532,8 @@ function injectEditor(
         /* showRender 提供 IProtyle 数据对象；updateTransactionElement 属于
          * getInstance() 返回的外层 Protyle。只有后者会进入正式事务队列。 */
         const model = showProtyle;
-        let pr = model;
-        try {
-            if (model && typeof model.getInstance === "function") {
-                pr = model.getInstance();
-            }
-        } catch (e) {
-            pr = null;
-        }
-        const host =
-            (node.closest('[data-type="NodeTable"]') as HTMLElement | null) ||
-            (node.closest("[data-node-id]") as HTMLElement | null);
+        const pr = resolveOuterProtyle(model);
+        const host = resolveTransactionHost(node);
         if (!pr || typeof pr.updateTransactionElement !== "function" || !host) {
             emitDiag(
                 "mk:wb-txn",
@@ -4283,27 +2555,11 @@ function injectEditor(
                  * newHTML === oldHTML 时会直接返回，因此退出前即使强制调用也存不下。
                  * 这里从当前宿主克隆一份，并把镜像公式节点恢复成「上一笔已提交值」，
                  * 用它作为 oldHTML；正式 DOM 不做旧→新的往返，避免触发表格重排。 */
-                const oldHost = host.cloneNode(true) as HTMLElement;
-                const path: number[] = [];
-                let cur: HTMLElement | null = node;
-                while (cur && cur !== host) {
-                    const parent = cur.parentElement;
-                    if (!parent) {
-                        return false;
-                    }
-                    path.unshift(Array.prototype.indexOf.call(parent.children, cur));
-                    cur = parent;
+                const clonedOldHTML = buildOldTxnHtml(host, node, lastTxnLatex);
+                if (clonedOldHTML === null) {
+                    return false;
                 }
-                let oldNode: Element = oldHost;
-                for (const index of path) {
-                    const next = oldNode.children[index];
-                    if (!next) {
-                        return false;
-                    }
-                    oldNode = next;
-                }
-                oldNode.setAttribute("data-content", escAttr(lastTxnLatex));
-                oldHTML = oldHost.outerHTML;
+                oldHTML = clonedOldHTML;
             }
             node.setAttribute("data-content", escAttr(latex));
             // 渲染树里还挂着旧 KaTeX 子节点，去掉 data-render 让思源重渲染
@@ -4932,29 +3188,7 @@ function injectEditor(
     let driftUntil = 0;
     const driftTick = () => {
         driftRaf = 0;
-        const st = pinState.get(panel);
-        if (
-            !st ||
-            !panel.classList.contains(PANEL_PINNED_CLASS) ||
-            !panel.isConnected
-        ) {
-            return;
-        }
-        const r = panel.getBoundingClientRect();
-        const dx = st.left - r.left;
-        const dy = st.top - r.top;
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-            const curL = parseFloat(panel.style.getPropertyValue("left")) || 0;
-            const curT = parseFloat(panel.style.getPropertyValue("top")) || 0;
-            writePin(panel, curL + dx, curT + dy);
-            if (pinFixCount < 8) {
-                pinFixCount++;
-                emitDiag(
-                    "mk:pin-fix",
-                    "raf dx=" + r0(dx) + " dy=" + r0(dy)
-                );
-            }
-        }
+        runPinDriftCheck(panel);
         if (Date.now() < driftUntil) {
             driftRaf = requestAnimationFrame(driftTick);
         }
@@ -5009,7 +3243,7 @@ function injectEditor(
         // 只读属性可能被后续流程改掉，inputmode 能让它即使被聚焦也不唤出输入法。
         textarea.setAttribute("inputmode", "none");
         textarea.blur();
-        setTimeout(() => textarea.blur(), 50);
+        sessionScope.later(() => textarea.blur(), 50);
     } else {
         const focusField = () => {
             try {
@@ -5025,18 +3259,20 @@ function injectEditor(
             scheduleReposition(panel, 0, "mount");
         });
         // 渲染/布局稳定后再补一次聚焦，确保占位符选区高亮能稳定渲染
-        setTimeout(focusField, 80);
+        sessionScope.later(focusField, 80);
     }
 
     // 点击/触摸 math-field 任意位置时，确保焦点落到内部 keyboard-sink
     mf.addEventListener("pointerdown", () => forceFocusField());
     mf.addEventListener("mount", installOcrButton);
-    setTimeout(installOcrButton, 0);
+    sessionScope.later(installOcrButton, 0);
+    mf.addEventListener("mount", installMenuToggleHook);
+    sessionScope.later(installMenuToggleHook, 0);
     mf.addEventListener("mount", () => {
         muteInnerTextarea();
         if (isMobile) {
-            setTimeout(() => forceFocusField(), 0);
-            setTimeout(() => forceFocusField(), 90);
+            sessionScope.later(() => forceFocusField(), 0);
+            sessionScope.later(() => forceFocusField(), 90);
         }
     });
 
@@ -5191,7 +3427,7 @@ function injectEditor(
      */
     let pinWriteSeen = 0;
     const pinStyleObserver = new MutationObserver(() => {
-        if (!getSettings().diagnosticsEnabled || pinWriting || pinWriteSeen >= 12) {
+        if (!getSettings().diagnosticsEnabled || isPinWriting() || pinWriteSeen >= 12) {
             return;
         }
         pinWriteSeen++;
@@ -5260,6 +3496,12 @@ function injectEditor(
                 e.stopImmediatePropagation();
                 closeOcr();
             }
+            return;
+        }
+        const isMenuToggle = e.composedPath().some(node =>
+            node instanceof Element && node.getAttribute("part") === "menu-toggle"
+        );
+        if (isMenuToggle) {
             return;
         }
         const inPanel =
@@ -5413,13 +3655,15 @@ function injectEditor(
         }
         cleaned = true;
         sessionActive = false;
+        sessionScope.dispose();
+        const sessionScopeStats = sessionScope.stats();
         allowSessionClose = true;
         stopResume();
         stopSentinel();
         resumeCtx = null;
         document.removeEventListener("focusout", onFieldBlur, true);
-        if (activeCloseHandler === closeHandler) {
-            activeCloseHandler = null;
+        if (hooksState.activeCloseHandler === closeHandler) {
+            hooksState.activeCloseHandler = null;
         }
         const menuHook = (window as any).__mkOnBlockMenuSwitch;
         if (menuHook && menuHook.token === menuSwitchToken) {
@@ -5432,6 +3676,7 @@ function injectEditor(
         emitDiag(
             "mk:cleanup",
             reason +
+            " scope=" + sessionScopeStats.timers + "/" + sessionScopeStats.resources +
             " host=" + (document.querySelector(".table__cell-editor") ? 1 : 0) +
             " kbTap=" + kbTapCount +
             // comp= : 点了多少次快捷工具条（验证「工具条不算外部点击」）
@@ -5526,8 +3771,7 @@ function injectEditor(
         }
         pinDiag("unpin", panel, "why=" + reason);
         unpinPanel(panel);
-        pinState.delete(panel);
-        pinAnchor.delete(panel);
+        releasePanelPinState(panel);
         // 面板关闭：一并清除 data-drag 残留，恢复思源原生自动定位，
         // 下次打开面板时从「自动定位到块下方」重新开始（再由注入逻辑居中）。
         panel.firstElementChild?.removeAttribute("data-drag");
@@ -5577,6 +3821,8 @@ function injectEditor(
         // 面板与 body 都是长期存活的容器，空壳留着会越堆越多。
         closeOcr();
         ocrButton?.remove();
+        menuToggleEl?.removeEventListener("pointerdown", onMenuTogglePointerdown, true);
+        menuToggleEl = null;
         unwrapExempt(wrapper);
         wrapper.remove();
         unwrapExempt(kbContainer);

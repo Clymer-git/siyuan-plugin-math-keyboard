@@ -30,6 +30,14 @@ const requireStub = (name) => {
     if (name === "./utils") {
         return { isMobile: true };
     }
+    if (name === "./ocr-utils") {
+        const pureJs = ts.transpileModule(fs.readFileSync(path.join(root, "src", "ocr-utils.ts"), "utf8"), {
+            compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+        }).outputText;
+        const pureModule = { exports: {} };
+        new Function("require", "module", "exports", pureJs)(requireStub, pureModule, pureModule.exports);
+        return pureModule.exports;
+    }
     throw new Error("unexpected require: " + name);
 };
 new Function("require", "module", "exports", js)(requireStub, mod, mod.exports);
@@ -60,6 +68,8 @@ const drain = async () => {
     const legacy = normalizeSettings(undefined, true);
     assert(legacy.diagnosticsEnabled === false, "旧设置缺省时诊断默认关闭");
     assert(legacy.keyboardPlacement === "bottom", "移动端默认挂载位置保持底部");
+    assert(legacy.ocrMaxTokens === 512, "OCR 最大生成 token 默认 512");
+    assert(normalizeSettings({ ocrMaxTokens: 20000 }, true).ocrMaxTokens === 1024, "OCR token 上限归一化为 1024");
     assert(
         !("mobileInputView" in legacy) && !("mobileInputView" in normalizeSettings({ mobileInputView: "source" }, true)),
         "旧视图设置值不再被记忆或恢复"

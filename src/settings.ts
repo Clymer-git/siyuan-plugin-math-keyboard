@@ -7,6 +7,7 @@
 import { Dialog, Plugin } from "siyuan";
 import { mountDiagnosticsPanel, unmountDiagnosticsPanel } from "./diag";
 import { isMobile } from "./utils";
+import { DEFAULT_OCR_MAX_TOKENS, normalizeOcrMaxTokens } from "./ocr-utils";
 
 export type KeyboardPlacement = "below-editor" | "bottom";
 export type MobileInputView = "preview" | "source";
@@ -25,6 +26,8 @@ export interface PluginSettings {
     keyboardPlacementUserSet: boolean;
     /** 通用诊断记录：默认关闭，状态随 settings.json 持久化。 */
     diagnosticsEnabled: boolean;
+    /** OCR 最大生成 token 数，默认 512，可调至 1024。 */
+    ocrMaxTokens: number;
 }
 
 /** 平台默认设置：移动端键盘贴屏幕底部，桌面端留在编辑器下方。 */
@@ -34,6 +37,7 @@ export function defaultSettings(mobile: boolean = isMobile): PluginSettings {
         keyboardPlacement: mobile ? "bottom" : "below-editor",
         keyboardPlacementUserSet: false,
         diagnosticsEnabled: false,
+        ocrMaxTokens: DEFAULT_OCR_MAX_TOKENS,
     };
 }
 
@@ -56,6 +60,7 @@ export function normalizeSettings(
             : def.keyboardPlacement,
         keyboardPlacementUserSet: userSet,
         diagnosticsEnabled: raw.diagnosticsEnabled === true,
+        ocrMaxTokens: normalizeOcrMaxTokens(raw.ocrMaxTokens),
     };
 }
 
@@ -149,6 +154,14 @@ export function openSettingsDialog(
             <option value="bottom"${s.keyboardPlacement === "bottom" ? " selected" : ""}>${t("placementBottom", "底部")}</option>
         </select>
     </div>`}
+    <details class="b3-label math-keyboard-settings__advanced">
+        <summary>${t("ocrAdvancedSettings", "高级识别设置")}</summary>
+        <div class="b3-label">
+            <div class="b3-label__text">${t("ocrMaxTokens", "最大生成 Token 数")}</div>
+            <div class="b3-label__tip">${t("ocrMaxTokensTip", "默认 512，可在 128–1024 之间调整；超长公式识别不全时可调大。")}</div>
+            <input class="b3-text-field" type="number" min="128" max="1024" step="16" data-key="ocrMaxTokens" value="${s.ocrMaxTokens}"/>
+        </div>
+    </details>
     <div class="b3-label">
         <div class="b3-label__text">${t("diagnosticsEnabled", "诊断记录")}</div>
         <div class="b3-label__tip">${t("diagnosticsEnabledTip", "默认关闭。需要排障时开启，状态会保存；关闭后停止采集并清空本次记录。")}</div>
@@ -193,6 +206,9 @@ export function openSettingsDialog(
     const diagnosticsInput = el.querySelector(
         '[data-key="diagnosticsEnabled"]'
     ) as HTMLInputElement | null;
+    const ocrMaxTokensInput = el.querySelector(
+        '[data-key="ocrMaxTokens"]'
+    ) as HTMLInputElement | null;
     const syncControls = () => {
         const current = getSettings();
         if (manualInput) {
@@ -203,6 +219,9 @@ export function openSettingsDialog(
         }
         if (diagnosticsInput) {
             diagnosticsInput.checked = current.diagnosticsEnabled;
+        }
+        if (ocrMaxTokensInput) {
+            ocrMaxTokensInput.value = String(current.ocrMaxTokens);
         }
     };
 
@@ -243,6 +262,15 @@ export function openSettingsDialog(
             ...getSettings(),
             keyboardPlacement: select.value === "bottom" ? "bottom" : "below-editor",
             keyboardPlacementUserSet: true,
+        });
+    });
+
+    ocrMaxTokensInput?.addEventListener("change", () => {
+        const value = normalizeOcrMaxTokens(ocrMaxTokensInput.value);
+        ocrMaxTokensInput.value = String(value);
+        void saveChange("ocrMaxTokens", {
+            ...getSettings(),
+            ocrMaxTokens: value,
         });
     });
 

@@ -1,6 +1,16 @@
 import { showMessage } from "siyuan";
 import type { Plugin } from "siyuan";
-import { disposeLocalOcr, prepareLocalOcr, recognizeLocalOcr, setOcrLocalizer } from "./ocr-local";
+import {
+    OcrCancelledError,
+    OcrTimeoutError,
+    cancelLocalOcr,
+    disposeLocalOcr,
+    prepareLocalOcr,
+    recognizeLocalOcr,
+    setOcrLocalizer,
+} from "./ocr-local";
+import { shouldAcceptOcrImage, isOcrImageWithinSize } from "./ocr-utils";
+import { getSettings } from "./settings";
 
 export interface OcrPanelOptions {
     onRecognized?: (latex: string) => void;
@@ -40,7 +50,10 @@ export function mountOcrPanel(
         <input type="file" accept="image/*" data-mk-ocr-file hidden />
         <img class="math-ocr-image" data-mk-ocr-image alt="" hidden />
     </div>
-    <div class="math-ocr-status" data-mk-ocr-status aria-live="polite"></div>
+    <div class="math-ocr-status-row">
+        <div class="math-ocr-status" data-mk-ocr-status aria-live="polite"></div>
+        <button type="button" class="b3-button b3-button--text" data-mk-ocr-cancel hidden>${t("ocrCancel", "取消识别")}</button>
+    </div>
     <div class="math-ocr-actions">
         <button type="button" class="b3-button b3-button--text" data-mk-ocr-copy disabled>${t("ocrCopy", "复制 LaTeX")}</button>
         <span class="fn__flex-1"></span>
@@ -55,6 +68,7 @@ export function mountOcrPanel(
     const fileInput = root.querySelector("[data-mk-ocr-file]") as HTMLInputElement;
     const image = root.querySelector("[data-mk-ocr-image]") as HTMLImageElement;
     const status = root.querySelector("[data-mk-ocr-status]") as HTMLElement;
+    const cancelButton = root.querySelector("[data-mk-ocr-cancel]") as HTMLButtonElement;
     const copyButton = root.querySelector("[data-mk-ocr-copy]") as HTMLButtonElement;
     const closeButton = root.querySelector("[data-mk-ocr-close]") as HTMLButtonElement;
     const clearButton = root.querySelector("[data-mk-ocr-clear]") as HTMLButtonElement;
@@ -64,7 +78,6 @@ export function mountOcrPanel(
     let busy = false;
     let imageUrl = "";
     let requestSeq = 0;
-    let modelReady: Promise<void>;
 
     const clearImage = () => {
         if (imageUrl) {
@@ -79,6 +92,7 @@ export function mountOcrPanel(
         busy = value;
         pickButton.disabled = value;
         fileInput.disabled = value;
+        cancelButton.hidden = !value;
         copyButton.disabled = value || !resultLatex;
         clearButton.disabled = value || !resultLatex;
         dropzone.classList.toggle("math-ocr-dropzone--busy", value);
@@ -89,12 +103,23 @@ export function mountOcrPanel(
         clearButton.disabled = busy || !resultLatex;
     };
 
+    const validationMessage = (file: {type: string; size: number}) => {
+        if (!isOcrImageWithinSize(file.size)) {
+            return t("ocrImageTooLarge", "图片超过 8MB 大小限制，请压缩后重试");
+        }
+        if (!shouldAcceptOcrImage(file)) {
+            return t("ocrInvalidImage", "请选择有效的图片文件");
+        }
+        return "";
+    };
+
     const dispose = () => {
         if (closed) {
             return;
         }
         closed = true;
         requestSeq++;
+        cancelLocalOcr();
         clearImage();
         resultLatex = "";
         document.removeEventListener("paste", onPaste, true);
@@ -106,34 +131,49 @@ export function mountOcrPanel(
     };
 
     const recognize = async (blob: Blob) => {
-        if (closed || !blob.type.startsWith("image/")) {
+        if (closed || busy) {
+            return;
+        }
+        const invalid = validationMessage(blob);
+        if (invalid) {
+            status.textContent = invalid;
             return;
         }
         clearImage();
+        resultLatex = "";
+        syncResult();
         const requestId = ++requestSeq;
         imageUrl = URL.createObjectURL(blob);
         image.src = imageUrl;
         image.hidden = false;
-        status.textContent = t("ocrRecognizing", "正在识别…");
         setBusy(true);
         try {
             status.textContent = t("ocrModelPreparing", "正在加载内置识别模型…");
-            await modelReady;
+            await prepareLocalOcr();
             if (closed || requestId !== requestSeq) {
                 return;
             }
             status.textContent = t("ocrRecognizing", "正在识别…");
-            const latex = await recognizeLocalOcr(blob);
+            const latex = await recognizeLocalOcr(blob, {
+                timeoutMs: 45000,
+                maxTokens: getSettings().ocrMaxTokens,
+            });
             if (closed || requestId !== requestSeq) {
                 return;
             }
             resultLatex = latex;
             options.onRecognized?.(latex);
             syncResult();
-            status.textContent = t("ocrRecognized", "识别完成");
+            status.textContent = t("ocrRecognized", "识别完成，图片数据已释放");
         } catch (error: any) {
-            if (!closed && requestId === requestSeq && error?.name !== "AbortError") {
-                status.textContent = `${t("ocrFailed", "识别失败")}：${error?.message || String(error)}`;
+            if (!closed && requestId === requestSeq) {
+                if (error instanceof OcrTimeoutError || error?.name === "OcrTimeoutError") {
+                    status.textContent = t("ocrTimeout", "识别超时，已停止本次任务");
+                } else if (error instanceof OcrCancelledError || error?.name === "OcrCancelledError") {
+                    status.textContent = t("ocrCancelled", "已取消识别");
+                } else {
+                    status.textContent = `${t("ocrFailed", "识别失败")}：${error?.message || String(error)}`;
+                }
             }
         } finally {
             if (requestId === requestSeq) {
@@ -145,9 +185,10 @@ export function mountOcrPanel(
 
     const selectFile = (file?: File) => {
         fileInput.value = "";
-        if (file && !busy) {
-            void recognize(file);
+        if (!file || busy || closed) {
+            return;
         }
+        void recognize(file);
     };
 
     const onPaste = (event: ClipboardEvent) => {
@@ -182,6 +223,16 @@ export function mountOcrPanel(
     pickButton.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => selectFile(fileInput.files?.[0]));
     closeButton.addEventListener("click", close);
+    cancelButton.addEventListener("click", () => {
+        if (!busy) {
+            return;
+        }
+        requestSeq++;
+        cancelLocalOcr();
+        clearImage();
+        setBusy(false);
+        status.textContent = t("ocrCancelled", "已取消识别");
+    });
     copyButton.addEventListener("click", async () => {
         const value = resultLatex;
         if (!value) {
@@ -200,7 +251,7 @@ export function mountOcrPanel(
         }
     });
     clearButton.addEventListener("click", () => {
-        if (!resultLatex) {
+        if (!resultLatex || busy) {
             return;
         }
         try {
@@ -229,17 +280,15 @@ export function mountOcrPanel(
     }
 
     status.textContent = t("ocrModelPreparing", "正在加载内置识别模型…");
-    modelReady = prepareLocalOcr().then(() => {
-        if (!closed) {
+    void prepareLocalOcr().then(() => {
+        if (!closed && !busy) {
             status.textContent = t("ocrModelReady", "内置识别模型已就绪");
         }
     }).catch((error: any) => {
-        if (!closed) {
+        if (!closed && !busy) {
             status.textContent = error?.message || String(error);
         }
-        throw error;
     });
-    void modelReady.catch(() => undefined);
 
     activeCleanups.add(dispose);
     dropzone.focus({preventScroll: true});
