@@ -42,13 +42,15 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 ## Compatibility
 
 - SiYuan 3.8.12 or later
-- Current version: `1.2.2-beta.1` (local beta)
+- Current version: `1.2.2-beta.2` (local beta)
 
 ## Formula OCR
 
-- On PC, open Formula OCR next to the keyboard toggle and choose, drop, or paste an image. On mobile, use the Math keyboard / Formula OCR / System keyboard tabs and upload a formula screenshot from the device. Recognized LaTeX fills the current formula automatically.
+> **Accuracy notice (please read first):** This plugin uses a lightweight on-device OCR model. It works well on clean, standard single-line formulas (such as basic fractions, superscripts/subscripts, and simple integrals or sums), but **performs poorly on complex multi-line formulas, large matrices or piecewise functions, deeply nested fractions/scripts, and handwritten, blurry, or cluttered images** — expect misread symbols, broken structures, or missing parts. Always review the recognized formula and use the math keyboard to correct or clear and re-enter it when needed.
+
+- On PC, open Formula OCR next to the keyboard toggle and choose, drop, or paste an image. On mobile, use the Math keyboard / Formula OCR / System keyboard tabs and upload a formula screenshot from the device. Recognized LaTeX fills the current formula automatically; copy it, return to the keyboard for adjustments, or clear the current formula.
+- Tips for better results: if a long formula is only partially recognized, drag the **Recognition length limit** slider to the right and try again. Cropping the image to just the target formula and keeping it sharp with a clean background also improves accuracy.
 - The plugin bundles the Texo FP32 ONNX model (about 80 MB), tokenizer, and Transformers.js runtime. Recognition runs locally in a Web Worker on PC and mobile with no Python, external service, model directory configuration, or runtime download.
-- Copy the LaTeX, return to the keyboard for adjustments, or clear the current formula.
 - Images are used only for the current recognition and are released when replaced, completed, rejected, or closed. No images, Base64 data, or recognition history is saved.
 
 ## Links
