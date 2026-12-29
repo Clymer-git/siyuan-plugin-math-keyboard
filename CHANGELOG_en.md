@@ -2,7 +2,7 @@
 
 Chinese version: [CHANGELOG.md](CHANGELOG.md)
 
-## 1.2.2 · 2026-12-29
+## 1.2.2 · 2026-12-30
 
 - New: rendered preview / source view switching in the mobile formula sheet. Each time the sheet opens it starts in rendered preview; switch to source view to edit directly with the system keyboard, and switching back syncs the content automatically. With the system keyboard active, you can also type directly in the rendered preview; the native icon bar moves into the input toolbar and is restored when the sheet closes.
 - New: a slider right inside the formula OCR panel adjusts the recognition length limit (default 512, range 128–1024; also available in Advanced OCR settings). Drag right when long formulas are cut off; larger values take longer. Recognition can be cancelled at any time and stops automatically on timeout.
