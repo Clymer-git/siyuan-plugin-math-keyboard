@@ -26,7 +26,7 @@ export interface PluginSettings {
     keyboardPlacementUserSet: boolean;
     /** 通用诊断记录：默认关闭，状态随 settings.json 持久化。 */
     diagnosticsEnabled: boolean;
-    /** OCR 最大生成 token 数，默认 512，可调至 1024。 */
+    /** 识别长度上限（最大生成 token 数），默认 512，可调至 1024。 */
     ocrMaxTokens: number;
 }
 
@@ -156,10 +156,13 @@ export function openSettingsDialog(
     </div>`}
     <details class="b3-label math-keyboard-settings__advanced">
         <summary>${t("ocrAdvancedSettings", "高级识别设置")}</summary>
-        <div class="b3-label">
-            <div class="b3-label__text">${t("ocrMaxTokens", "最大生成 Token 数")}</div>
-            <div class="b3-label__tip">${t("ocrMaxTokensTip", "默认 512，可在 128–1024 之间调整；超长公式识别不全时可调大。")}</div>
-            <input class="b3-text-field" type="number" min="128" max="1024" step="16" data-key="ocrMaxTokens" value="${s.ocrMaxTokens}"/>
+        <div class="b3-label math-ocr-length">
+            <div class="math-ocr-length-main">
+                <span class="math-ocr-length-label">${t("ocrMaxTokens", "识别长度上限")}</span>
+                <input class="mk-ocr-range" type="range" min="128" max="1024" step="16" data-key="ocrMaxTokens" aria-label="${t("ocrMaxTokens", "识别长度上限")}" value="${s.ocrMaxTokens}" />
+                <span class="math-ocr-length-value" data-key-value="ocrMaxTokens">${s.ocrMaxTokens}</span>
+            </div>
+            <div class="math-ocr-length-tip">${t("ocrMaxTokensTip", "默认 512，长公式识别不完整时可向右调大；数值越大识别越慢。")}</div>
         </div>
     </details>
     <div class="b3-label">
@@ -209,6 +212,18 @@ export function openSettingsDialog(
     const ocrMaxTokensInput = el.querySelector(
         '[data-key="ocrMaxTokens"]'
     ) as HTMLInputElement | null;
+    const ocrMaxTokensValue = el.querySelector(
+        '[data-key-value="ocrMaxTokens"]'
+    ) as HTMLElement | null;
+    const syncOcrRangeFill = (value: number) => {
+        if (ocrMaxTokensInput) {
+            const pct = ((value - 128) / (1024 - 128)) * 100;
+            ocrMaxTokensInput.style.setProperty("--fill", pct.toFixed(1) + "%");
+        }
+        if (ocrMaxTokensValue) {
+            ocrMaxTokensValue.textContent = String(value);
+        }
+    };
     const syncControls = () => {
         const current = getSettings();
         if (manualInput) {
@@ -222,6 +237,7 @@ export function openSettingsDialog(
         }
         if (ocrMaxTokensInput) {
             ocrMaxTokensInput.value = String(current.ocrMaxTokens);
+            syncOcrRangeFill(current.ocrMaxTokens);
         }
     };
 
@@ -265,9 +281,14 @@ export function openSettingsDialog(
         });
     });
 
+    ocrMaxTokensInput?.addEventListener("input", () => {
+        const value = normalizeOcrMaxTokens(ocrMaxTokensInput.value);
+        syncOcrRangeFill(value);
+        setSettings({ ...getSettings(), ocrMaxTokens: value });
+    });
+
     ocrMaxTokensInput?.addEventListener("change", () => {
         const value = normalizeOcrMaxTokens(ocrMaxTokensInput.value);
-        ocrMaxTokensInput.value = String(value);
         void saveChange("ocrMaxTokens", {
             ...getSettings(),
             ocrMaxTokens: value,

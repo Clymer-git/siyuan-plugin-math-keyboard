@@ -38,9 +38,10 @@ const i18nEn = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "en_
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.1", plugin.version === "1.2.1"],
+    ["plugin.json 版本为 1.2.2-beta.1", plugin.version === "1.2.2-beta.1"],
     ["plugin.json 最低兼容版本为 3.8.12", plugin.minAppVersion === "3.8.12"],
     ["介绍页兼容性说明与 plugin.json 一致", readmeZh.includes("思源笔记 3.8.12 及以上版本") && readme.includes("SiYuan 3.8.12 or later")],
+    ["介绍页版本标注与 plugin.json 一致", readmeZh.includes("`" + plugin.version + "`") && readme.includes("`" + plugin.version + "`")],
     ["plugin.json 与 package.json 版本一致", plugin.version === pkg.version],
     ["diag 版本与 plugin.json 一致", diag.includes(`const DIAG_VERSION = "${plugin.version}";`)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
@@ -171,9 +172,9 @@ const checks = [
     ["关面板前先冲刷公式内容", src.includes('flushPending("block-menu")') && src.includes('"session-close"') && /flushPending\("block-menu"\);[\s\S]{0,220}?emitDiag\(\s*"mk:gutter-kb",\s*"session-close"/.test(src)],
     ["先执行会话钩子再关闭面板", /hook\.run\(reason\);[\s\S]{0,400}?closeMathPanelForBlockMenu\(reason\);/.test(src)],
     /* 更新日志规范：中英文各一份、当前版本置顶、README 展示最新变化并链接完整日志。 */
-    ["中英文更新日志均包含当前版本 1.2.1 及历史版本", changelog.includes("## 1.2.1 ·") && changelogEn.includes("## 1.2.1 ·") && changelog.includes("## 1.2.0 ·") && changelogEn.includes("## 1.2.0 ·")],
-    ["README 顶部展示当前版本更新记录并链接日志", readmeZh.includes("**1.2.1** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**1.2.1** ·") && readme.includes("CHANGELOG_en.md")],
-    ["更新日志按版本倒序", changelog.indexOf("## 1.2.1 ·") < changelog.indexOf("## 1.2.0 ·") && changelog.indexOf("## 1.2.0 ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## 1.2.1 ·") < changelogEn.indexOf("## 1.2.0 ·") && changelogEn.indexOf("## 1.2.0 ·") < changelogEn.indexOf("## 1.0.0 ·")],
+    ["中英文更新日志均包含当前版本 1.2.2 及历史版本", changelog.includes("## 1.2.2 ·") && changelogEn.includes("## 1.2.2 ·") && changelog.includes("## 1.2.0 ·") && changelogEn.includes("## 1.2.0 ·")],
+    ["README 顶部展示当前版本更新记录并链接日志", readmeZh.includes("**1.2.2** ·") && readmeZh.includes("CHANGELOG.md") && readme.includes("**1.2.2** ·") && readme.includes("CHANGELOG_en.md")],
+    ["更新日志按版本倒序", changelog.indexOf("## 1.2.2 ·") < changelog.indexOf("## 1.2.0 ·") && changelog.indexOf("## 1.2.0 ·") < changelog.indexOf("## 1.0.0 ·") && changelogEn.indexOf("## 1.2.2 ·") < changelogEn.indexOf("## 1.2.0 ·") && changelogEn.indexOf("## 1.2.0 ·") < changelogEn.indexOf("## 1.0.0 ·")],
     /* 1.2.0：本地公式识别、双语文案与第三方许可说明。 */
     ["OCR 模块齐备且图片当次释放", ocr.includes("URL.revokeObjectURL(imageUrl)") && ocr.includes("data-mk-ocr-dropzone") && fs.existsSync(path.join(root, "src", "ocr-utils.ts"))],
     ["OCR 模型与运行库随包提供", fs.existsSync(path.join(root, "models", "texo", "onnx", "encoder_model.onnx")) && fs.existsSync(path.join(root, "models", "texo", "onnx", "decoder_model_merged.onnx")) && fs.existsSync(path.join(root, "models", "texo", "tokenizer.json"))],
@@ -191,6 +192,8 @@ const checks = [
     ["界面预览图齐备且随包复制", ["desktop-keyboard.png", "desktop-ocr.png", "mobile-keyboard.png", "mobile-ocr.png"].every(f => fs.existsSync(path.join(root, "docs", "images", f))) && viteConfig.includes("./docs/images/*") && readme.includes("docs/images/desktop-keyboard.png") && readmeZh.includes("docs/images/desktop-keyboard.png")],
     /* 1.2.1：合并 KimiCode 分支维护更新。 */
     ["OCR 统一由识别回调写入当前公式", ocr.includes("data-mk-ocr-clear") && !ocr.includes("insertFormulaBlock") && !ocr.includes("onInsert")],
+    /* 1.2.2：识别面板与设置面板共用识别长度上限滑块。 */
+    ["识别长度上限滑块在识别面板与设置页同步", ocr.includes("data-mk-ocr-length") && ocr.includes("syncLengthSlider") && settings.includes('data-key="ocrMaxTokens"') && settings.includes('type="range"') && fs.readFileSync(path.join(root, "src", "index.scss"), "utf8").includes(".mk-ocr-range")],
 ];
 
 let bad = 0;

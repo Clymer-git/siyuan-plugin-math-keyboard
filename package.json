@@ -1,6 +1,6 @@
 {
   "name": "siyuan-plugin-math-keyboard",
-  "version": "1.2.1",
+  "version": "1.2.2-beta.1",
   "type": "module",
   "private": true,
   "description": "SiYuan plugin: visual math input with a customized MathLive virtual keyboard",

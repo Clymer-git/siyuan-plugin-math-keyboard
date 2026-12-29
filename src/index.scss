@@ -708,6 +708,109 @@ html[data-theme-mode="dark"] .ML__keyboard {
     gap: 8px;
 }
 
+.mk-ocr-range {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    height: 24px;
+    margin: 0;
+    cursor: pointer;
+    flex: 1 1 auto;
+    min-width: 40px;
+}
+
+.mk-ocr-range:focus {
+    outline: none;
+}
+
+.mk-ocr-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--b3-theme-primary) 0 var(--fill, 45%), var(--b3-border-color) var(--fill, 45%) 100%);
+}
+
+.mk-ocr-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--b3-theme-background);
+    border: 3px solid var(--b3-theme-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mk-ocr-range::-moz-range-track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--b3-border-color);
+}
+
+.mk-ocr-range::-moz-range-progress {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--b3-theme-primary);
+}
+
+.mk-ocr-range::-moz-range-thumb {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--b3-theme-background);
+    border: 3px solid var(--b3-theme-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.mk-ocr-range:hover::-webkit-slider-thumb {
+    transform: scale(1.12);
+}
+
+.mk-ocr-range:active::-webkit-slider-thumb,
+.mk-ocr-range:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 5px var(--b3-theme-primary-light, rgba(47, 116, 246, 0.14));
+}
+
+.mk-ocr-range:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.math-ocr-length {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.math-ocr-length-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.math-ocr-length-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--b3-theme-on-surface);
+    white-space: nowrap;
+}
+
+.math-ocr-length-value {
+    min-width: 34px;
+    text-align: right;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--b3-theme-on-background);
+}
+
+.math-ocr-length-tip {
+    margin-top: 2px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--b3-theme-on-surface-light);
+}
+
 
 @media (max-width: 520px) {
     .math-ocr {

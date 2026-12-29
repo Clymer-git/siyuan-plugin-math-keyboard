@@ -9,8 +9,8 @@ import {
     recognizeLocalOcr,
     setOcrLocalizer,
 } from "./ocr-local";
-import { shouldAcceptOcrImage, isOcrImageWithinSize } from "./ocr-utils";
-import { getSettings } from "./settings";
+import { shouldAcceptOcrImage, isOcrImageWithinSize, normalizeOcrMaxTokens } from "./ocr-utils";
+import { getSettings, saveSettings, setSettings } from "./settings";
 
 export interface OcrPanelOptions {
     onRecognized?: (latex: string) => void;
@@ -52,7 +52,15 @@ export function mountOcrPanel(
     </div>
     <div class="math-ocr-status-row">
         <div class="math-ocr-status" data-mk-ocr-status aria-live="polite"></div>
-        <button type="button" class="b3-button b3-button--text" data-mk-ocr-cancel hidden>${t("ocrCancel", "取消识别")}</button>
+        <button type="button" class="math-ocr-cancel b3-button b3-button--text" data-mk-ocr-cancel hidden>${t("ocrCancel", "取消识别")}</button>
+    </div>
+    <div class="math-ocr-length">
+        <div class="math-ocr-length-main">
+            <span class="math-ocr-length-label">${t("ocrMaxTokens", "识别长度上限")}</span>
+            <input class="mk-ocr-range" type="range" min="128" max="1024" step="16" data-mk-ocr-length aria-label="${t("ocrMaxTokens", "识别长度上限")}" />
+            <span class="math-ocr-length-value" data-mk-ocr-length-value></span>
+        </div>
+        <div class="math-ocr-length-tip">${t("ocrMaxTokensTip", "默认 512，长公式识别不完整时可向右调大；数值越大识别越慢。")}</div>
     </div>
     <div class="math-ocr-actions">
         <button type="button" class="b3-button b3-button--text" data-mk-ocr-copy disabled>${t("ocrCopy", "复制 LaTeX")}</button>
@@ -72,12 +80,50 @@ export function mountOcrPanel(
     const copyButton = root.querySelector("[data-mk-ocr-copy]") as HTMLButtonElement;
     const closeButton = root.querySelector("[data-mk-ocr-close]") as HTMLButtonElement;
     const clearButton = root.querySelector("[data-mk-ocr-clear]") as HTMLButtonElement;
+    const lengthInput = root.querySelector("[data-mk-ocr-length]") as HTMLInputElement;
+    const lengthValue = root.querySelector("[data-mk-ocr-length-value]") as HTMLElement;
 
     let resultLatex = "";
     let closed = false;
     let busy = false;
     let imageUrl = "";
     let requestSeq = 0;
+    let lengthSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const syncLengthSlider = () => {
+        const current = getSettings().ocrMaxTokens;
+        lengthInput.value = String(current);
+        lengthValue.textContent = String(current);
+        lengthInput.style.setProperty("--fill", (((current - 128) / (1024 - 128)) * 100).toFixed(1) + "%");
+    };
+    syncLengthSlider();
+
+    const onLengthInput = () => {
+        const value = normalizeOcrMaxTokens(lengthInput.value);
+        lengthInput.value = String(value);
+        lengthValue.textContent = String(value);
+        lengthInput.style.setProperty("--fill", (((value - 128) / (1024 - 128)) * 100).toFixed(1) + "%");
+        if (closed) {
+            return;
+        }
+        // 立即更新内存设置，下一次识别即生效；停手后再合并落盘，避免拖动过程频繁写盘。
+        setSettings({ ...getSettings(), ocrMaxTokens: value });
+        if (lengthSaveTimer) {
+            clearTimeout(lengthSaveTimer);
+        }
+        lengthSaveTimer = setTimeout(() => {
+            lengthSaveTimer = null;
+            if (closed) {
+                return;
+            }
+            void saveSettings(plugin, { ...getSettings(), ocrMaxTokens: value }).then(result => {
+                if (!result.ok && !closed) {
+                    syncLengthSlider();
+                }
+            });
+        }, 350);
+    };
+    lengthInput.addEventListener("input", onLengthInput);
 
     const clearImage = () => {
         if (imageUrl) {
@@ -92,6 +138,7 @@ export function mountOcrPanel(
         busy = value;
         pickButton.disabled = value;
         fileInput.disabled = value;
+        lengthInput.disabled = value;
         cancelButton.hidden = !value;
         copyButton.disabled = value || !resultLatex;
         clearButton.disabled = value || !resultLatex;
@@ -119,6 +166,11 @@ export function mountOcrPanel(
         }
         closed = true;
         requestSeq++;
+        if (lengthSaveTimer) {
+            clearTimeout(lengthSaveTimer);
+            lengthSaveTimer = null;
+        }
+        lengthInput.removeEventListener("input", onLengthInput);
         cancelLocalOcr();
         clearImage();
         resultLatex = "";
