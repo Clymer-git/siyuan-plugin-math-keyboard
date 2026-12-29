@@ -13,6 +13,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 - New: rendered preview / source view switching in the mobile formula sheet. Each time the sheet opens it starts in rendered preview; switch to source view to edit directly with the system keyboard, and switching back syncs the content automatically. With the system keyboard active, you can also type directly in the rendered preview; the native icon bar moves into the input toolbar and is restored when the sheet closes.
 - New: Advanced OCR settings let you adjust the maximum generated tokens (default 512; raise it when very long formulas are cut off). Recognition can be cancelled at any time and stops automatically on timeout.
 - Improved: images are checked for file type and an 8 MB size limit before recognition, and empty results are no longer written into the formula. Desktop menus and the recognition entry now close on a second click.
+- Improved: lowered the minimum required SiYuan version to 3.8.12 so older clients can install the plugin.
 
 📖 [Full changelog (CHANGELOG_en.md)](https://github.com/Clymer-git/siyuan-plugin-math-keyboard/blob/main/CHANGELOG_en.md)
 
@@ -21,7 +22,7 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 - ✨ **Out‑of‑the‑box experience**: Keyboard pops up automatically when you select or create a math block. Zero configuration required.
 - ⌨️ Click‑to‑insert support for fractions, radicals, subscripts/superscripts, sums, integrals and matrices. Placeholders automatically move to the next input spot.
 - 🔄 **Two‑way real‑time sync between visual editor ↔ LaTeX source**. Seamlessly switch between the two editing modes.
-- 📱 Supports SiYuan 3.9 mobile formula sheets with Math keyboard / Formula OCR / System keyboard tabs, plus rendered preview / source view switching. Confirm or close the sheet to save; cancel to discard changes.
+- 📱 Supports SiYuan 3.8.12+ mobile formula sheets with Math keyboard / Formula OCR / System keyboard tabs, plus rendered preview / source view switching. Confirm or close the sheet to save; cancel to discard changes.
 - 🎨 Automatically adapts to SiYuan's light / dark theme.
 
 ## Screenshots
@@ -40,8 +41,8 @@ Tap an existing math block or create a new one to bring up a calculator‑style 
 
 ## Compatibility
 
-- SiYuan 3.9.0 or later
-- Current version: `1.2.1-beta.15` (local beta)
+- SiYuan 3.8.12 or later
+- Current version: `1.2.1`
 
 ## Formula OCR
 

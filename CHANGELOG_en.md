@@ -7,6 +7,7 @@ Chinese version: [CHANGELOG.md](CHANGELOG.md)
 - New: rendered preview / source view switching in the mobile formula sheet. Each time the sheet opens it starts in rendered preview; switch to source view to edit directly with the system keyboard, and switching back syncs the content automatically. With the system keyboard active, you can also type directly in the rendered preview; the native icon bar moves into the input toolbar and is restored when the sheet closes.
 - New: Advanced OCR settings let you adjust the maximum generated tokens (default 512; raise it when very long formulas are cut off). Recognition can be cancelled at any time and stops automatically on timeout.
 - Improved: images are checked for file type and an 8 MB size limit before recognition, and empty results are no longer written into the formula. Desktop menus and the recognition entry now close on a second click.
+- Improved: lowered the minimum required SiYuan version to 3.8.12 so older clients can install the plugin.
 
 ## 1.2.0 · 2026-12-28
 

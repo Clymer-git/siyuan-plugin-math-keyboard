@@ -38,7 +38,9 @@ const i18nEn = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "en_
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.1-beta.15", plugin.version === "1.2.1-beta.15"],
+    ["plugin.json 版本为 1.2.1", plugin.version === "1.2.1"],
+    ["plugin.json 最低兼容版本为 3.8.12", plugin.minAppVersion === "3.8.12"],
+    ["介绍页兼容性说明与 plugin.json 一致", readmeZh.includes("思源笔记 3.8.12 及以上版本") && readme.includes("SiYuan 3.8.12 or later")],
     ["plugin.json 与 package.json 版本一致", plugin.version === pkg.version],
     ["diag 版本与 plugin.json 一致", diag.includes(`const DIAG_VERSION = "${plugin.version}";`)],
     ["诊断默认关闭且纳入设置归一化", /diagnosticsEnabled: false/.test(settings) && /diagnosticsEnabled: raw\.diagnosticsEnabled === true/.test(settings)],
