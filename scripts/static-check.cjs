@@ -38,7 +38,7 @@ const i18nEn = JSON.parse(fs.readFileSync(path.join(root, "public", "i18n", "en_
 const count = (re) => (src.match(re) || []).length;
 
 const checks = [
-    ["plugin.json 版本为 1.2.2-beta.4", plugin.version === "1.2.2-beta.4"],
+    ["plugin.json 版本为 1.2.2-beta.5", plugin.version === "1.2.2-beta.5"],
     ["plugin.json 最低兼容版本为 3.8.12", plugin.minAppVersion === "3.8.12"],
     ["介绍页兼容性说明与 plugin.json 一致", readmeZh.includes("思源笔记 3.8.12 及以上版本") && readme.includes("SiYuan 3.8.12 or later")],
     ["介绍页版本标注与 plugin.json 一致", readmeZh.includes("`" + plugin.version + "`") && readme.includes("`" + plugin.version + "`")],
